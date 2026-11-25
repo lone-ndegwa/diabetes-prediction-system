@@ -656,6 +656,31 @@ def patient_records(request):
         )
 
     # --------------------------------------------------------
+    # CUMULATIVE POSITIVE PREDICTION GRAPH
+    # Uses all prediction records, independent of table filters
+    # and pagination. Records are counted chronologically.
+    # --------------------------------------------------------
+
+    all_prediction_results = (
+        PredictionRecord.objects
+        .order_by("created_at", "pk")
+        .values_list("prediction_result", flat=True)
+    )
+
+    chart_labels = []
+    cumulative_positive_cases = []
+    positive_count = 0
+
+    for evaluation_number, prediction_result in enumerate(
+        all_prediction_results, start=1
+    ):
+        if prediction_result == "Higher Predicted Risk":
+            positive_count += 1
+
+        chart_labels.append(evaluation_number)
+        cumulative_positive_cases.append(positive_count)
+
+    # --------------------------------------------------------
     # DASHBOARD STATISTICS
     # --------------------------------------------------------
 
@@ -663,6 +688,9 @@ def patient_records(request):
         "total_patients": Patient.objects.count(),
         "total_predictions": PredictionRecord.objects.count(),
         "total_assessments": SymptomAssessment.objects.count(),
+
+        "chart_labels": chart_labels,
+        "cumulative_positive_cases": cumulative_positive_cases,
 
         "patients": patient_page,
         "predictions": prediction_page,

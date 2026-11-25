@@ -78,6 +78,36 @@
             margin: 0;
         }
 
+        /* CUMULATIVE GRAPH */
+
+        .chart-card {
+            background: #f5fbfd;
+            border: 1px solid #e5eef1;
+            border-radius: 14px;
+            padding: 24px;
+            margin-bottom: 35px;
+        }
+
+        .chart-description {
+            color: #666;
+            font-size: 14px;
+            line-height: 1.6;
+            margin: -8px 0 20px;
+        }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: 340px;
+        }
+
+        .chart-empty {
+            color: #777;
+            text-align: center;
+            padding: 35px 10px;
+            line-height: 1.6;
+        }
+
         /* SECTIONS */
 
         .section {
@@ -373,6 +403,33 @@
             <h2>{{ total_predictions }}</h2>
 
         </div>
+
+    </div>
+
+
+    <!-- CUMULATIVE POSITIVE CASES GRAPH -->
+
+    <div class="chart-card">
+
+        <h2 class="section-title">
+            Cumulative Positive Cases
+        </h2>
+
+        <p class="chart-description">
+            This graph shows how the number of positive ML predictions
+            changes as the total number of evaluations increases.
+        </p>
+
+        {% if chart_labels %}
+            <div class="chart-container">
+                <canvas id="cumulativePredictionsChart"></canvas>
+            </div>
+        {% else %}
+            <div class="chart-empty">
+                No prediction records are available yet.
+                The graph will appear after the first prediction is completed.
+            </div>
+        {% endif %}
 
     </div>
 
@@ -837,6 +894,120 @@
     </footer>
 
 </div>
+
+{% if chart_labels %}
+    {{ chart_labels|json_script:"chart-labels-data" }}
+    {{ cumulative_positive_cases|json_script:"chart-positive-data" }}
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        const chartLabels = JSON.parse(
+            document.getElementById("chart-labels-data").textContent
+        );
+
+        const positiveCases = JSON.parse(
+            document.getElementById("chart-positive-data").textContent
+        );
+
+        const chartCanvas = document.getElementById(
+            "cumulativePredictionsChart"
+        );
+
+        new Chart(chartCanvas, {
+            type: "line",
+            data: {
+                labels: chartLabels,
+                datasets: [{
+                    label: "Cumulative positive cases",
+                    data: positiveCases,
+                    borderColor: "#1597bb",
+                    backgroundColor: "rgba(21, 151, 187, 0.14)",
+                    borderWidth: 3,
+                    fill: true,
+                    tension: 0.25,
+                    pointRadius: chartLabels.length > 40 ? 0 : 4,
+                    pointHoverRadius: 6,
+                    pointBackgroundColor: "#126e82",
+                    pointBorderColor: "#ffffff",
+                    pointBorderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    intersect: false,
+                    mode: "index"
+                },
+                plugins: {
+                    legend: {
+                        display: true,
+                        labels: {
+                            color: "#126e82",
+                            font: {
+                                family: "Segoe UI",
+                                size: 13
+                            }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            title: function(items) {
+                                return "Total evaluations: " + items[0].label;
+                            },
+                            label: function(context) {
+                                return "Positive cases: " + context.parsed.y;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: "Total evaluated",
+                            color: "#126e82",
+                            font: {
+                                family: "Segoe UI",
+                                size: 13,
+                                weight: "bold"
+                            }
+                        },
+                        ticks: {
+                            color: "#666",
+                            maxTicksLimit: 12
+                        },
+                        grid: {
+                            color: "rgba(18, 110, 130, 0.08)"
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        suggestedMax: Math.max(1, ...positiveCases),
+                        title: {
+                            display: true,
+                            text: "Cumulative positive cases",
+                            color: "#126e82",
+                            font: {
+                                family: "Segoe UI",
+                                size: 13,
+                                weight: "bold"
+                            }
+                        },
+                        ticks: {
+                            color: "#666",
+                            precision: 0
+                        },
+                        grid: {
+                            color: "rgba(18, 110, 130, 0.08)"
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+{% endif %}
 
 </body>
 
