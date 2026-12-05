@@ -2,11 +2,11 @@
 from django.shortcuts import render, redirect
 from django.views.decorators.http import require_POST
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Max
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
 
-from .models import Patient, SymptomAssessment, PredictionRecord
+from .models import Patient, PatientVisit, SymptomAssessment, PredictionRecord
 
 import pickle
 import os
@@ -22,6 +22,7 @@ import re
 logger = logging.getLogger(__name__)
 
 PATIENT_SESSION_KEY = "current_patient_pk"
+VISIT_SESSION_KEY = "current_visit_pk"
 
 SYMPTOM_FIELDS = [
     "frequent_urination",
@@ -49,6 +50,20 @@ with open(model_path, "rb") as model_file:
     model = pickle.load(model_file)
 
 
+
+
+def create_patient_visit(patient):
+    """Create the next numbered visit for an existing patient."""
+    latest_number = PatientVisit.objects.filter(
+        patient=patient
+    ).aggregate(max_number=Max("visit_number"))["max_number"] or 0
+
+    return PatientVisit.objects.create(
+        patient=patient,
+        visit_number=latest_number + 1
+    )
+
+
 # ============================================================
 # HOME PAGE
 # ============================================================
@@ -66,9 +81,26 @@ def symptoms(request):
     # GET: display a fresh symptom screening page.
     if request.method == "GET":
 
-        # Clear the previous patient's active session.
-        request.session.pop(PATIENT_SESSION_KEY, None)
+        # Preserve a patient/visit selected from Patient Management.
+        patient_pk = request.session.get(PATIENT_SESSION_KEY)
+        visit_pk = request.session.get(VISIT_SESSION_KEY)
 
+        active_patient = Patient.objects.filter(pk=patient_pk).first() if patient_pk else None
+        active_visit = PatientVisit.objects.filter(
+            pk=visit_pk, patient=active_patient
+        ).first() if active_patient and visit_pk else None
+
+        if active_patient and active_visit:
+            return render(request, "symptoms.html", {
+                "patient_id": active_patient.patient_id,
+                "patient_name": active_patient.patient_name,
+                "visit_number": active_visit.visit_number,
+                "returning_patient": True,
+            })
+
+        # A normal new-screening visit starts with a clean session.
+        request.session.pop(PATIENT_SESSION_KEY, None)
+        request.session.pop(VISIT_SESSION_KEY, None)
         return render(request, "symptoms.html")
 
     # Only GET and POST are supported.
@@ -170,6 +202,24 @@ def symptoms(request):
 
     with transaction.atomic():
 
+        # If Patient Management selected an existing patient, do not allow
+        # the submitted form to switch to a different patient mid-visit.
+        active_patient_pk = request.session.get(PATIENT_SESSION_KEY)
+        active_visit_pk = request.session.get(VISIT_SESSION_KEY)
+        if active_patient_pk and active_visit_pk:
+            selected_patient = Patient.objects.filter(
+                pk=active_patient_pk
+            ).first()
+            if (
+                selected_patient is None
+                or selected_patient.patient_id.casefold() != patient_id.casefold()
+            ):
+                context["error"] = (
+                    "The patient details do not match the selected visit. "
+                    "Please return to the patient profile and start again."
+                )
+                return render(request, "symptoms.html", context)
+
         patient, created = Patient.objects.get_or_create(
             patient_id=patient_id,
             defaults={
@@ -196,22 +246,42 @@ def symptoms(request):
                 context
             )
 
+        # Reuse the visit selected by Patient Management, if present.
+        active_visit_pk = request.session.get(VISIT_SESSION_KEY)
+        active_visit = None
+
+        if active_visit_pk:
+            active_visit = PatientVisit.objects.filter(
+                pk=active_visit_pk,
+                patient=patient
+            ).first()
+
+            if active_visit is None:
+                context["error"] = (
+                    "The selected visit could not be verified. "
+                    "Please return to Patient Management and start again."
+                )
+                return render(request, "symptoms.html", context)
+
+        # For a first-time or direct repeat screening, create the next visit.
+        if active_visit is None:
+            active_visit = create_patient_visit(patient)
+
         symptom_data = dict(
             zip(SYMPTOM_FIELDS, symptom_values)
         )
 
         SymptomAssessment.objects.create(
             patient=patient,
+            visit=active_visit,
             **symptom_data,
             yes_count=yes_count,
             assessment_recommended=assessment_recommended
         )
 
-    # --------------------------------------------------------
-    # Store active patient in the Django session
-    # --------------------------------------------------------
-
+    # Keep both patient and visit active for the prediction step.
     request.session[PATIENT_SESSION_KEY] = patient.pk
+    request.session[VISIT_SESSION_KEY] = active_visit.pk
 
     # --------------------------------------------------------
     # Show the saved screening result
@@ -226,6 +296,8 @@ def symptoms(request):
             if assessment_recommended
             else "No Symptom-Based Indication"
         ),
+        "visit_number": active_visit.visit_number,
+    "returning_patient": not created,
     })
 
     return render(
@@ -248,13 +320,21 @@ def predict(request):
     if not patient_pk:
         return redirect("symptoms")
 
-    patient = Patient.objects.filter(
-        pk=patient_pk
-    ).first()
+    patient = Patient.objects.filter(pk=patient_pk).first()
 
     if patient is None:
         request.session.pop(PATIENT_SESSION_KEY, None)
+        request.session.pop(VISIT_SESSION_KEY, None)
         return redirect("symptoms")
+
+    visit_pk = request.session.get(VISIT_SESSION_KEY)
+    visit = PatientVisit.objects.filter(
+        pk=visit_pk, patient=patient
+    ).first() if visit_pk else None
+
+    if visit is None:
+        visit = create_patient_visit(patient)
+        request.session[VISIT_SESSION_KEY] = visit.pk
 
     return render(
         request,
@@ -262,6 +342,7 @@ def predict(request):
         {
             "patient_id": patient.patient_id,
             "patient_name": patient.patient_name,
+            "visit_number": visit.visit_number,
         }
     )
 
@@ -305,6 +386,15 @@ def result(request):
 
     patient_id = patient.patient_id
     patient_name = patient.patient_name
+
+    visit_pk = request.session.get(VISIT_SESSION_KEY)
+    visit = PatientVisit.objects.filter(
+        pk=visit_pk, patient=patient
+    ).first() if visit_pk else None
+
+    if visit is None:
+        logger.error("No active visit found for patient %s", patient.patient_id)
+        return redirect("symptoms")
 
     # --------------------------------------------------------
     # Define permitted input ranges
@@ -511,6 +601,7 @@ def result(request):
 
     PredictionRecord.objects.create(
         patient=patient,
+        visit=visit,
         pregnancies=numeric_values["n1"],
         glucose=numeric_values["n2"],
         blood_pressure=numeric_values["n3"],
@@ -527,6 +618,7 @@ def result(request):
     context = {
         "patient_id": patient_id,
         "patient_name": patient_name,
+        "visit_number": visit.visit_number,
 
         "result2": result_label,
         "probability": risk,
@@ -541,6 +633,73 @@ def result(request):
         "predict.html",
         context
     )
+
+
+# ============================================================
+# PATIENT MANAGEMENT
+# ============================================================
+
+@staff_member_required
+def patient_management(request):
+    """Search and browse registered patients."""
+    search_query = request.GET.get("q", "").strip()
+    patients = Patient.objects.all().order_by("patient_id")
+
+    if search_query:
+        patients = patients.filter(
+            Q(patient_id__icontains=search_query) |
+            Q(patient_name__icontains=search_query)
+        )
+
+    patient_page = Paginator(patients, 15).get_page(
+        request.GET.get("page")
+    )
+
+    return render(request, "patient_management.html", {
+        "patients": patient_page,
+        "search_query": search_query,
+        "total_patients": Patient.objects.count(),
+    })
+
+
+@staff_member_required
+def patient_profile(request, patient_pk):
+    """Show one patient's visit timeline and historical records."""
+    patient = Patient.objects.get(pk=patient_pk)
+    visits = patient.visits.prefetch_related(
+        "symptom_assessments", "predictions"
+    ).order_by("visit_number")
+
+    # Records created before visit tracking was introduced remain visible.
+    legacy_assessments = patient.symptom_assessments.filter(
+        visit__isnull=True
+    ).order_by("created_at")
+    legacy_predictions = patient.predictions.filter(
+        visit__isnull=True
+    ).order_by("created_at")
+
+    return render(request, "patient_profile.html", {
+        "patient": patient,
+        "visits": visits,
+        "legacy_assessments": legacy_assessments,
+        "legacy_predictions": legacy_predictions,
+        "total_visits": visits.count(),
+    })
+
+
+@staff_member_required
+@require_POST
+def start_patient_visit(request, patient_pk):
+    """Start a new screening visit for an existing patient."""
+    patient = Patient.objects.get(pk=patient_pk)
+
+    with transaction.atomic():
+        visit = create_patient_visit(patient)
+
+    request.session[PATIENT_SESSION_KEY] = patient.pk
+    request.session[VISIT_SESSION_KEY] = visit.pk
+
+    return redirect("symptoms")
 
 
 # ============================================================

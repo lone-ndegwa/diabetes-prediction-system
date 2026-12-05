@@ -27,4 +27,7 @@ urlpatterns = [
     path("symptoms/", views.symptoms, name="symptoms"),
     path("recommendations/", views.recommendations, name="recommendations"),
     path("records/", views.patient_records, name="patient_records"),
+    path("patients/", views.patient_management, name="patient_management"),
+    path("patients/<int:patient_pk>/", views.patient_profile, name="patient_profile"),
+    path("patients/<int:patient_pk>/start-visit/", views.start_patient_visit, name="start_patient_visit"),
 ]

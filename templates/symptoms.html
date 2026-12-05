@@ -230,6 +230,21 @@
         cursor: not-allowed;
     }
 
+    .visit-banner {
+        margin-bottom: 18px;
+        padding: 13px 15px;
+        border-radius: 9px;
+        background: #eef9fc;
+        border-left: 4px solid #08a6d5;
+        color: #126e82;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+
+    .visit-banner strong {
+        color: #007fa8;
+    }
+
 
     /* =========================
 
@@ -908,6 +923,21 @@
 
     <h2>Patient Details</h2>
 
+    {% if returning_patient %}
+        <div class="visit-banner">
+            <strong>Returning patient</strong><br>
+            You are recording a new visit for this existing patient.
+            {% if visit_number %}
+                This is visit <strong>#{{ visit_number }}</strong>.
+            {% endif %}
+            The patient ID and name are locked to prevent accidental changes.
+        </div>
+    {% elif visit_number %}
+        <div class="visit-banner">
+            <strong>New visit:</strong> Visit #{{ visit_number }}
+        </div>
+    {% endif %}
+
     <div class="form-group">
 
         <label for="patient_id">Patient ID</label>
@@ -922,6 +952,7 @@
     maxlength="20"
     pattern="[A-Za-z0-9-]+"
     title="Patient ID must contain 3–20 characters, using letters, numbers or hyphens."
+    {% if returning_patient %}readonly{% endif %}
     required
 >
 
@@ -942,6 +973,8 @@
             value="{{ patient_name|default:'' }}"
 
             placeholder="Enter patient's full name"
+
+            {% if returning_patient %}readonly{% endif %}
 
             required
 
@@ -1411,9 +1444,9 @@
 
             class="continue-button"
 
-            id="continueButton" {% if saved and assessment_recommended %}style="display:block"{% endif %}>
+            id="continueButton" {% if saved %}style="display:block"{% endif %}>
 
-            Continue to Prediction →
+            Continue to ML Prediction →
 
         </a>
 
