@@ -678,12 +678,39 @@ def patient_profile(request, patient_pk):
         visit__isnull=True
     ).order_by("created_at")
 
+    # Build one graph position for every numbered visit.
+    # The X-axis therefore represents the patient's visit number.
+    # A visit without a prediction is kept as a gap (None), not removed.
+    # probability stores the model's class-1 probability as a percentage.
+    risk_chart_labels = []
+    risk_chart_values = []
+
+    for visit in visits:
+        risk_chart_labels.append(f"Visit {visit.visit_number}")
+
+        visit_predictions = list(
+            visit.predictions.all().order_by("created_at", "pk")
+        )
+
+        if visit_predictions:
+            # Normally there is one prediction per visit. If multiple
+            # predictions exist, plot the latest one for that visit.
+            latest_prediction = visit_predictions[-1]
+            risk_chart_values.append(
+                round(float(latest_prediction.probability), 2)
+            )
+        else:
+            # Chart.js renders None as a gap, preserving visit numbering.
+            risk_chart_values.append(None)
+
     return render(request, "patient_profile.html", {
         "patient": patient,
         "visits": visits,
         "legacy_assessments": legacy_assessments,
         "legacy_predictions": legacy_predictions,
         "total_visits": visits.count(),
+        "risk_chart_labels": risk_chart_labels,
+        "risk_chart_values": risk_chart_values,
     })
 
 

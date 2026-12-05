@@ -1,15 +1,475 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Patient Profile</title>
-<style>
-*{box-sizing:border-box}body{margin:0;padding:30px 15px;font-family:"Segoe UI",Arial,sans-serif;background:linear-gradient(135deg,#e8f8ff,#dff7f2);color:#444}.container{max-width:1100px;margin:auto;background:white;border-radius:20px;padding:35px;box-shadow:0 10px 30px rgba(0,0,0,.12)}h1,h2{color:#126e82}.intro{color:#666}.card{background:#f5fbfd;border-left:5px solid #1597bb;border-radius:10px;padding:20px;margin:20px 0}.button{display:inline-block;border:0;padding:12px 20px;border-radius:8px;color:white;background:linear-gradient(135deg,#1597bb,#126e82);text-decoration:none;cursor:pointer;font:inherit}.table-wrap{overflow-x:auto;border:1px solid #e5eef1;border-radius:10px;margin:15px 0 25px}table{width:100%;border-collapse:collapse;min-width:600px}th{background:#e8f8ff;color:#126e82;text-align:left}th,td{padding:13px;border-bottom:1px solid #edf2f4;font-size:13px}.muted{color:#777}.visit{border:1px solid #e5eef1;border-radius:12px;padding:20px;margin:20px 0}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:15px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}.empty{padding:18px;color:#888;text-align:center}@media(max-width:650px){.container{padding:22px}.grid{grid-template-columns:1fr}}
-</style></head><body><main class="container">
-<h1>{{ patient.patient_name }}</h1><p class="intro">Patient ID: <strong>{{ patient.patient_id }}</strong> · Registered {{ patient.created_at|date:"d M Y" }}</p>
-<div class="card"><strong>Total recorded visits:</strong> {{ total_visits }}<p class="muted">Earlier records created before visit tracking are retained below as unassigned historical records.</p></div>
-<div class="actions"><form method="post" action="{% url 'start_patient_visit' patient.pk %}">{% csrf_token %}<button class="button" type="submit">Start New Visit</button></form><a class="button" href="{% url 'patient_management' %}">Back to Patients</a></div>
-<h2>Visit History</h2>
-{% for visit in visits %}<section class="visit"><h2>Visit {{ visit.visit_number }}</h2><p class="muted">{{ visit.created_at|date:"d M Y, H:i" }}</p>
-<div class="grid"><div><strong>Symptom assessment</strong>{% for assessment in visit.symptom_assessments.all %}<p>{{ assessment.yes_count }}/8 symptoms · {% if assessment.assessment_recommended %}Further assessment recommended{% else %}Not recommended{% endif %}</p>{% empty %}<p class="muted">No symptom assessment linked to this visit.</p>{% endfor %}</div><div><strong>ML prediction</strong>{% for prediction in visit.predictions.all %}<p>{{ prediction.prediction_result }} · {{ prediction.probability|floatformat:2 }}% positive-class probability</p><p class="muted">Glucose {{ prediction.glucose }} · BMI {{ prediction.bmi }} · BP {{ prediction.blood_pressure }} · Age {{ prediction.age }}</p>{% empty %}<p class="muted">No prediction linked to this visit.</p>{% endfor %}</div></div></section>{% empty %}<p class="empty">No formally tracked visits yet. Existing records may appear under historical records below.</p>{% endfor %}
-{% if legacy_assessments or legacy_predictions %}<h2>Earlier Historical Records (not assigned to visits)</h2><p class="muted">These records predate the visit feature. They have not been automatically paired because their exact visit relationship cannot be guaranteed.</p>
-{% if legacy_assessments %}<h3>Previous symptom assessments</h3><div class="table-wrap"><table><tr><th>Date</th><th>Positive symptoms</th><th>Recommendation</th></tr>{% for item in legacy_assessments %}<tr><td>{{ item.created_at|date:"d M Y, H:i" }}</td><td>{{ item.yes_count }}/8</td><td>{% if item.assessment_recommended %}Recommended{% else %}Not recommended{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
-{% if legacy_predictions %}<h3>Previous predictions</h3><div class="table-wrap"><table><tr><th>Date</th><th>Result</th><th>Positive-class probability</th><th>Glucose</th><th>BMI</th></tr>{% for item in legacy_predictions %}<tr><td>{{ item.created_at|date:"d M Y, H:i" }}</td><td>{{ item.prediction_result }}</td><td>{{ item.probability|floatformat:2 }}%</td><td>{{ item.glucose }}</td><td>{{ item.bmi }}</td></tr>{% endfor %}</table></div>{% endif %}{% endif %}
-</main></body></html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Patient Profile</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px 15px;
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: linear-gradient(135deg, #e8f8ff, #dff7f2);
+            color: #444;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1100px;
+            margin: auto;
+            padding: 35px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+        }
+
+        h1,
+        h2,
+        h3 {
+            color: #126e82;
+        }
+
+        h1 {
+            margin-bottom: 8px;
+        }
+
+        .intro,
+        .muted {
+            color: #777;
+        }
+
+        .card {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f5fbfd;
+            border-left: 5px solid #1597bb;
+            border-radius: 10px;
+        }
+
+        .button {
+            display: inline-block;
+            padding: 12px 20px;
+            border: 0;
+            border-radius: 8px;
+            color: white;
+            background: linear-gradient(135deg, #1597bb, #126e82);
+            text-decoration: none;
+            cursor: pointer;
+            font: inherit;
+        }
+
+        .button:hover {
+            opacity: 0.9;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin: 20px 0 28px;
+        }
+
+        .visit {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #e5eef1;
+            border-radius: 12px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 15px;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin: 15px 0 25px;
+            border: 1px solid #e5eef1;
+            border-radius: 10px;
+        }
+
+        table {
+            width: 100%;
+            min-width: 600px;
+            border-collapse: collapse;
+        }
+
+        th {
+            color: #126e82;
+            background: #e8f8ff;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 13px;
+            border-bottom: 1px solid #edf2f4;
+            font-size: 13px;
+        }
+
+        .empty {
+            padding: 18px;
+            color: #888;
+            text-align: center;
+        }
+
+        .chart-card {
+            margin: 25px 0;
+            padding: 24px;
+            background: #fbfeff;
+            border: 1px solid #e5eef1;
+            border-radius: 14px;
+        }
+
+        .chart-heading {
+            margin-top: 0;
+            margin-bottom: 6px;
+        }
+
+        .chart-description {
+            margin-top: 0;
+            margin-bottom: 20px;
+            color: #777;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: 340px;
+        }
+
+        .chart-empty {
+            padding: 35px 15px;
+            color: #777;
+            text-align: center;
+            background: #f5fbfd;
+            border-radius: 10px;
+        }
+
+        .disclaimer {
+            margin-top: 18px;
+            padding: 14px;
+            color: #6b5a20;
+            background: #fff8e6;
+            border-radius: 8px;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+
+        @media (max-width: 650px) {
+            .container {
+                padding: 22px;
+            }
+
+            .grid {
+                grid-template-columns: 1fr;
+            }
+
+            .chart-container {
+                height: 280px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<main class="container">
+
+    <h1>{{ patient.patient_name }}</h1>
+
+    <p class="intro">
+        Patient ID:
+        <strong>{{ patient.patient_id }}</strong>
+        · Registered {{ patient.created_at|date:"d M Y" }}
+    </p>
+
+    <div class="card">
+        <strong>Total recorded visits:</strong> {{ total_visits }}
+        <p class="muted">
+            Historical symptom assessments and predictions are shown
+            in their recorded visit order.
+        </p>
+    </div>
+
+    <div class="actions">
+        <form method="post" action="{% url 'start_patient_visit' patient.pk %}">
+            {% csrf_token %}
+            <button class="button" type="submit">Start New Visit</button>
+        </form>
+
+        <a class="button" href="{% url 'patient_management' %}">
+            Back to Patients
+        </a>
+    </div>
+
+    <!-- INDIVIDUAL RISK PROGRESSION GRAPH -->
+    <section class="chart-card">
+        <h2 class="chart-heading">Individual Risk Progression</h2>
+
+        <p class="chart-description">
+            Positive-class probability recorded by the ML model at each
+            numbered visit. A visit without a prediction appears as a gap.
+        </p>
+
+        {% if risk_chart_values %}
+            <div class="chart-container">
+                <canvas id="patientRiskChart"></canvas>
+            </div>
+        {% else %}
+            <div class="chart-empty">
+                No visit history is available to plot yet.
+                Start a visit and complete an ML prediction to add a point.
+            </div>
+        {% endif %}
+
+        <div class="disclaimer">
+            <strong>Interpretation:</strong>
+            This graph displays the model's estimated probability for class 1
+            at each visit. It is not a confirmed measure of diabetes status,
+            a clinical diagnosis, or proof that the patient's condition has
+            progressed or improved.
+        </div>
+    </section>
+
+    <!-- VISIT HISTORY -->
+    <h2>Visit History</h2>
+
+    {% for visit in visits %}
+        <section class="visit">
+            <h2>Visit {{ visit.visit_number }}</h2>
+
+            <p class="muted">
+                {{ visit.created_at|date:"d M Y, H:i" }}
+            </p>
+
+            <div class="grid">
+                <div>
+                    <strong>Symptom assessment</strong>
+
+                    {% for assessment in visit.symptom_assessments.all %}
+                        <p>
+                            {{ assessment.yes_count }}/8 symptoms ·
+                            {% if assessment.assessment_recommended %}
+                                Further assessment recommended
+                            {% else %}
+                                Not recommended
+                            {% endif %}
+                        </p>
+                    {% empty %}
+                        <p class="muted">
+                            No symptom assessment linked to this visit.
+                        </p>
+                    {% endfor %}
+                </div>
+
+                <div>
+                    <strong>ML prediction</strong>
+
+                    {% for prediction in visit.predictions.all %}
+                        <p>
+                            {{ prediction.prediction_result }} ·
+                            {{ prediction.probability|floatformat:2 }}%
+                            positive-class probability
+                        </p>
+
+                        <p class="muted">
+                            Glucose {{ prediction.glucose }} ·
+                            BMI {{ prediction.bmi }} ·
+                            BP {{ prediction.blood_pressure }} ·
+                            Age {{ prediction.age }}
+                        </p>
+                    {% empty %}
+                        <p class="muted">
+                            No prediction linked to this visit.
+                        </p>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+    {% empty %}
+        <p class="empty">No formally tracked visits have been recorded.</p>
+    {% endfor %}
+
+    <!-- UNASSIGNED HISTORICAL RECORDS, IF ANY -->
+    {% if legacy_assessments or legacy_predictions %}
+        <h2>Earlier Historical Records</h2>
+
+        <p class="muted">
+            These records have not been assigned to a numbered visit.
+            They remain available here and are not included in the
+            visit-based risk graph.
+        </p>
+
+        {% if legacy_assessments %}
+            <h3>Previous symptom assessments</h3>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Positive symptoms</th>
+                            <th>Recommendation</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for item in legacy_assessments %}
+                            <tr>
+                                <td>{{ item.created_at|date:"d M Y, H:i" }}</td>
+                                <td>{{ item.yes_count }}/8</td>
+                                <td>
+                                    {% if item.assessment_recommended %}
+                                        Recommended
+                                    {% else %}
+                                        Not recommended
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+
+        {% if legacy_predictions %}
+            <h3>Previous predictions</h3>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Result</th>
+                            <th>Positive-class probability</th>
+                            <th>Glucose</th>
+                            <th>BMI</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for item in legacy_predictions %}
+                            <tr>
+                                <td>{{ item.created_at|date:"d M Y, H:i" }}</td>
+                                <td>{{ item.prediction_result }}</td>
+                                <td>{{ item.probability|floatformat:2 }}%</td>
+                                <td>{{ item.glucose }}</td>
+                                <td>{{ item.bmi }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    {% endif %}
+
+</main>
+
+{% if risk_chart_values %}
+    {{ risk_chart_labels|json_script:"risk-chart-labels" }}
+    {{ risk_chart_values|json_script:"risk-chart-values" }}
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        const chartLabels = JSON.parse(
+            document.getElementById("risk-chart-labels").textContent
+        );
+
+        const chartValues = JSON.parse(
+            document.getElementById("risk-chart-values").textContent
+        );
+
+        const chartCanvas = document.getElementById("patientRiskChart");
+
+        new Chart(chartCanvas, {
+            type: "line",
+
+            data: {
+                labels: chartLabels,
+
+                datasets: [{
+                    label: "Positive-class probability",
+                    data: chartValues,
+
+                    borderColor: "#1597bb",
+                    backgroundColor: "rgba(21, 151, 187, 0.12)",
+
+                    borderWidth: 3,
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                    pointBackgroundColor: "#126e82",
+                    pointBorderColor: "#ffffff",
+                    pointBorderWidth: 2,
+
+                    fill: true,
+                    tension: 0.3,
+                    spanGaps: false
+                }]
+            },
+
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+
+                interaction: {
+                    intersect: false,
+                    mode: "index"
+                },
+
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: "top"
+                    },
+
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                return context.dataset.label + ": "
+                                    + context.parsed.y.toFixed(2) + "%";
+                            }
+                        }
+                    }
+                },
+
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        min: 0,
+                        max: 100,
+
+                        title: {
+                            display: true,
+                            text: "Positive-class probability (%)"
+                        },
+
+                        ticks: {
+                            callback: function(value) {
+                                return value + "%";
+                            }
+                        }
+                    },
+
+                    x: {
+                        title: {
+                            display: true,
+                            text: "Number of patient visits"
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+{% endif %}
+
+</body>
+</html>
