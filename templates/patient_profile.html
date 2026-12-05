@@ -298,6 +298,50 @@
         <p class="empty">No formally tracked visits have been recorded.</p>
     {% endfor %}
 
+
+    <!-- APPOINTMENT AND FOLLOW-UP HISTORY -->
+    <h2>Appointments and Follow-ups</h2>
+
+    <div class="actions">
+        <a class="button" href="{% url 'schedule_appointment' %}?patient={{ patient.pk }}">
+            Schedule Appointment
+        </a>
+        <a class="button" href="{% url 'appointment_list' %}">
+            Appointment Dashboard
+        </a>
+    </div>
+
+    {% if appointments %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Appointment date</th>
+                        <th>Appointment type</th>
+                        <th>Status</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for appointment in appointments %}
+                        <tr>
+                            <td>{{ appointment.scheduled_at|date:"d M Y, H:i" }}</td>
+                            <td>{{ appointment.get_appointment_type_display }}</td>
+                            <td>{{ appointment.get_status_display }}</td>
+                            <td>
+                                <a href="{% url 'appointment_detail' appointment.pk %}">
+                                    View / Update
+                                </a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <p class="empty">No appointments have been scheduled for this patient.</p>
+    {% endif %}
+
     <!-- UNASSIGNED HISTORICAL RECORDS, IF ANY -->
     {% if legacy_assessments or legacy_predictions %}
         <h2>Earlier Historical Records</h2>

@@ -5,8 +5,16 @@ from django.db import transaction
 from django.db.models import Q, Max
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
+from django.utils import timezone
+from datetime import datetime
 
-from .models import Patient, PatientVisit, SymptomAssessment, PredictionRecord
+from .models import (
+    Patient,
+    PatientVisit,
+    SymptomAssessment,
+    PredictionRecord,
+    Appointment,
+)
 
 import pickle
 import os
@@ -711,6 +719,7 @@ def patient_profile(request, patient_pk):
         "total_visits": visits.count(),
         "risk_chart_labels": risk_chart_labels,
         "risk_chart_values": risk_chart_values,
+        "appointments": patient.appointments.all().order_by("-scheduled_at"),
     })
 
 
@@ -727,6 +736,184 @@ def start_patient_visit(request, patient_pk):
     request.session[VISIT_SESSION_KEY] = visit.pk
 
     return redirect("symptoms")
+
+
+
+
+# ============================================================
+# APPOINTMENT AND FOLLOW-UP MANAGEMENT
+# ============================================================
+
+@staff_member_required
+def appointment_list(request):
+    """Show appointments with optional patient and status filters."""
+
+    search_query = request.GET.get("q", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+
+    appointments = Appointment.objects.select_related(
+        "patient"
+    ).order_by("scheduled_at", "pk")
+
+    if search_query:
+        appointments = appointments.filter(
+            Q(patient__patient_id__icontains=search_query) |
+            Q(patient__patient_name__icontains=search_query)
+        )
+
+    valid_statuses = {choice[0] for choice in Appointment.Status.choices}
+    if status_filter in valid_statuses:
+        appointments = appointments.filter(status=status_filter)
+    else:
+        status_filter = ""
+
+    appointment_page = Paginator(appointments, 15).get_page(
+        request.GET.get("page")
+    )
+
+    context = {
+        "appointments": appointment_page,
+        "search_query": search_query,
+        "status_filter": status_filter,
+        "status_choices": Appointment.Status.choices,
+        "total_appointments": Appointment.objects.count(),
+        "scheduled_count": Appointment.objects.filter(
+            status=Appointment.Status.SCHEDULED
+        ).count(),
+        "completed_count": Appointment.objects.filter(
+            status=Appointment.Status.COMPLETED
+        ).count(),
+        "missed_count": Appointment.objects.filter(
+            status=Appointment.Status.MISSED
+        ).count(),
+    }
+
+    return render(request, "appointment_list.html", context)
+
+
+@staff_member_required
+def schedule_appointment(request):
+    """Schedule an appointment for an already registered patient."""
+
+    patients = Patient.objects.all().order_by("patient_name")
+
+    if request.method == "POST":
+        patient_id = request.POST.get("patient_id", "").strip()
+        scheduled_value = request.POST.get("scheduled_at", "").strip()
+        appointment_type = request.POST.get("appointment_type", "").strip()
+        notes = request.POST.get("notes", "").strip()
+
+        context = {
+            "patients": patients,
+            "selected_patient_id": patient_id,
+            "scheduled_at": scheduled_value,
+            "appointment_type": appointment_type,
+            "notes": notes,
+            "appointment_types": Appointment.AppointmentType.choices,
+        }
+
+        # Match the entered patient ID against an existing patient.
+        # Never create a new patient from the appointment form.
+        patient = Patient.objects.filter(
+            patient_id__iexact=patient_id
+        ).first()
+
+        if patient is None:
+            context["error"] = (
+                "No registered patient was found with that Patient ID. "
+                "Please check the ID or register the patient first."
+            )
+            return render(request, "appointment_form.html", context)
+
+        try:
+            scheduled_at = datetime.strptime(
+                scheduled_value, "%Y-%m-%dT%H:%M"
+            )
+            if timezone.is_aware(timezone.now()):
+                scheduled_at = timezone.make_aware(
+                    scheduled_at, timezone.get_current_timezone()
+                )
+        except (TypeError, ValueError):
+            context["error"] = "Please enter a valid appointment date and time."
+            return render(request, "appointment_form.html", context)
+
+        valid_types = {
+            choice[0] for choice in Appointment.AppointmentType.choices
+        }
+        if appointment_type not in valid_types:
+            context["error"] = "Please select a valid appointment type."
+            return render(request, "appointment_form.html", context)
+
+        if scheduled_at <= timezone.now():
+            context["error"] = "The appointment must be scheduled for a future date and time."
+            return render(request, "appointment_form.html", context)
+
+        if len(notes) > 2000:
+            context["error"] = "Notes must not exceed 2,000 characters."
+            return render(request, "appointment_form.html", context)
+
+        appointment = Appointment.objects.create(
+            patient=patient,
+            scheduled_at=scheduled_at,
+            appointment_type=appointment_type,
+            notes=notes,
+        )
+
+        return redirect("appointment_detail", appointment_pk=appointment.pk)
+
+    # The patient profile passes its database primary key in the query
+    # string. Convert it to the human-readable Patient ID for the form.
+    selected_patient_id = ""
+    selected_patient_pk = request.GET.get("patient", "").strip()
+
+    if selected_patient_pk:
+        selected_patient = Patient.objects.filter(
+            pk=selected_patient_pk
+        ).first()
+        if selected_patient:
+            selected_patient_id = selected_patient.patient_id
+
+    return render(request, "appointment_form.html", {
+        "patients": patients,
+        "appointment_types": Appointment.AppointmentType.choices,
+        "selected_patient_id": selected_patient_id,
+    })
+
+
+@staff_member_required
+def appointment_detail(request, appointment_pk):
+    """Display an appointment and allow an administrator to update its status."""
+
+    appointment = Appointment.objects.select_related("patient").filter(
+        pk=appointment_pk
+    ).first()
+
+    if appointment is None:
+        from django.http import Http404
+        raise Http404("Appointment not found.")
+
+    if request.method == "POST":
+        new_status = request.POST.get("status", "").strip()
+        valid_statuses = {
+            choice[0] for choice in Appointment.Status.choices
+        }
+
+        if new_status not in valid_statuses:
+            return render(request, "appointment_detail.html", {
+                "appointment": appointment,
+                "error": "Please select a valid appointment status.",
+                "status_choices": Appointment.Status.choices,
+            })
+
+        appointment.status = new_status
+        appointment.save(update_fields=["status", "updated_at"])
+
+        return redirect("appointment_detail", appointment_pk=appointment.pk)
+
+    return render(request, "appointment_detail.html", {
+        "appointment": appointment,
+        "status_choices": Appointment.Status.choices,
+    })
 
 
 # ============================================================

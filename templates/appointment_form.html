@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Schedule Appointment</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 30px 15px;
+            font-family: "Segoe UI", Arial, sans-serif;
+            background: linear-gradient(135deg, #e8f8ff, #dff7f2);
+            color: #444;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: auto;
+            padding: 32px;
+            background: #fff;
+            border-radius: 18px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, .1);
+        }
+
+        h1 {
+            color: #126e82;
+        }
+
+        .field {
+            margin: 18px 0;
+        }
+
+        .field label {
+            display: block;
+            margin-bottom: 7px;
+            color: #126e82;
+            font-weight: 600;
+        }
+
+        input,
+        select,
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccdce2;
+            border-radius: 8px;
+            font: inherit;
+        }
+
+        input:focus,
+        select:focus,
+        textarea:focus {
+            outline: none;
+            border-color: #1597bb;
+            box-shadow: 0 0 0 3px rgba(21, 151, 187, .12);
+        }
+
+        textarea {
+            min-height: 110px;
+            resize: vertical;
+        }
+
+        .button {
+            display: inline-block;
+            padding: 12px 19px;
+            border: 0;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #1597bb, #126e82);
+            color: white;
+            text-decoration: none;
+            cursor: pointer;
+            font: inherit;
+        }
+
+        .error {
+            padding: 12px;
+            background: #fff1f1;
+            color: #a93226;
+            border-radius: 8px;
+            line-height: 1.5;
+        }
+
+        .muted {
+            color: #777;
+            line-height: 1.5;
+        }
+
+        .help-text {
+            display: block;
+            margin-top: 7px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 22px;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+<main class="container">
+
+    <h1>Schedule an Appointment</h1>
+
+    <p class="muted">
+        Search for an existing patient using their Patient ID.
+        Appointments can only be scheduled for registered patients.
+    </p>
+
+    {% if error %}
+        <div class="error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form method="post">
+        {% csrf_token %}
+
+        <div class="field">
+            <label for="patient_id">Search Patient ID</label>
+
+            <input
+                type="search"
+                id="patient_id"
+                name="patient_id"
+                list="registered-patients"
+                value="{{ selected_patient_id|default:'' }}"
+                placeholder="Start typing a Patient ID, e.g. PAT001"
+                autocomplete="off"
+                required
+            >
+
+            <datalist id="registered-patients">
+                {% for patient in patients %}
+                    <option
+                        value="{{ patient.patient_id }}"
+                        label="{{ patient.patient_name }}"
+                    ></option>
+                {% endfor %}
+            </datalist>
+
+            <span class="help-text">
+                Type the patient's ID to search the registered patient list.
+                Select a matching suggestion or enter the full ID.
+            </span>
+        </div>
+
+        <div class="field">
+            <label for="scheduled_at">Appointment date and time</label>
+            <input
+                type="datetime-local"
+                id="scheduled_at"
+                name="scheduled_at"
+                value="{{ scheduled_at|default:'' }}"
+                required
+            >
+        </div>
+
+        <div class="field">
+            <label for="appointment_type">Appointment type</label>
+            <select name="appointment_type" id="appointment_type" required>
+                <option value="">Select appointment type</option>
+                {% for value, label in appointment_types %}
+                    <option
+                        value="{{ value }}"
+                        {% if appointment_type == value %}selected{% endif %}
+                    >
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="field">
+            <label for="notes">Notes (optional)</label>
+            <textarea
+                name="notes"
+                id="notes"
+                maxlength="2000"
+                placeholder="Add follow-up instructions or appointment notes"
+            >{{ notes|default:'' }}</textarea>
+        </div>
+
+        <div class="actions">
+            <button class="button" type="submit">Save Appointment</button>
+            <a class="button" href="{% url 'appointment_list' %}">Cancel</a>
+        </div>
+    </form>
+
+</main>
+</body>
+</html>

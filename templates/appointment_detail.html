@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Appointment Details</title>
+    <style>
+        *{box-sizing:border-box} body{margin:0;padding:30px 15px;font-family:"Segoe UI",Arial,sans-serif;background:linear-gradient(135deg,#e8f8ff,#dff7f2);color:#444}
+        .container{max-width:760px;margin:auto;padding:32px;background:#fff;border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.1)}
+        h1,h2{color:#126e82}.card{padding:20px;margin:18px 0;background:#f5fbfd;border-left:5px solid #1597bb;border-radius:10px}
+        .field{margin:18px 0}.field label{display:block;margin-bottom:7px;color:#126e82;font-weight:600}
+        select{width:100%;padding:12px;border:1px solid #ccdce2;border-radius:8px;font:inherit}
+        .button{display:inline-block;padding:12px 19px;border:0;border-radius:8px;background:linear-gradient(135deg,#1597bb,#126e82);color:white;text-decoration:none;cursor:pointer;font:inherit}
+        .error{padding:12px;background:#fff1f1;color:#a93226;border-radius:8px}.muted{color:#777;white-space:pre-wrap}
+    </style>
+</head>
+<body>
+<main class="container">
+    <h1>Appointment Details</h1>
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+    <div class="card">
+        <h2>{{ appointment.patient.patient_name }}</h2>
+        <p><strong>Patient ID:</strong> {{ appointment.patient.patient_id }}</p>
+        <p><strong>Date:</strong> {{ appointment.scheduled_at|date:"d M Y" }}</p>
+        <p><strong>Time:</strong> {{ appointment.scheduled_at|date:"H:i" }}</p>
+        <p><strong>Type:</strong> {{ appointment.get_appointment_type_display }}</p>
+        <p><strong>Current status:</strong> {{ appointment.get_status_display }}</p>
+        <p><strong>Notes:</strong></p>
+        <p class="muted">{{ appointment.notes|default:"No notes added." }}</p>
+    </div>
+
+    <h2>Update appointment status</h2>
+    <form method="post">
+        {% csrf_token %}
+        <div class="field">
+            <label for="status">Status</label>
+            <select name="status" id="status" required>
+                {% for value,label in status_choices %}
+                    <option value="{{ value }}" {% if appointment.status == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button class="button" type="submit">Update Status</button>
+        <a class="button" href="{% url 'patient_profile' appointment.patient.pk %}">Patient Profile</a>
+        <a class="button" href="{% url 'appointment_list' %}">Appointments</a>
+    </form>
+</main>
+</body>
+</html>

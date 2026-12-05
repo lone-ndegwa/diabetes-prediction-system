@@ -112,3 +112,64 @@ class PredictionRecord(models.Model):
             f"Prediction - {self.patient.patient_id} "
             f"({self.created_at:%Y-%m-%d})"
         )
+
+
+# ============================================================
+# APPOINTMENT AND FOLLOW-UP MANAGEMENT
+# ============================================================
+
+class Appointment(models.Model):
+
+    class AppointmentType(models.TextChoices):
+        ROUTINE_FOLLOW_UP = "routine_follow_up", "Routine follow-up"
+        REPEAT_SCREENING = "repeat_screening", "Repeat diabetes screening"
+        RESULTS_REVIEW = "results_review", "Review of previous results"
+        GENERAL_CONSULTATION = "general_consultation", "General consultation"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        COMPLETED = "completed", "Completed"
+        MISSED = "missed", "Missed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    patient = models.ForeignKey(
+        Patient,
+        on_delete=models.PROTECT,
+        related_name="appointments"
+    )
+
+    scheduled_at = models.DateTimeField()
+
+    appointment_type = models.CharField(
+        max_length=30,
+        choices=AppointmentType.choices,
+        default=AppointmentType.ROUTINE_FOLLOW_UP
+    )
+
+    notes = models.TextField(
+        blank=True
+    )
+
+    status = models.CharField(
+        max_length=12,
+        choices=Status.choices,
+        default=Status.SCHEDULED
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True
+    )
+
+    updated_at = models.DateTimeField(
+        auto_now=True
+    )
+
+    class Meta:
+        ordering = ["scheduled_at", "pk"]
+
+    def __str__(self):
+        return (
+            f"{self.patient.patient_id} - "
+            f"{self.get_appointment_type_display()} - "
+            f"{self.scheduled_at:%Y-%m-%d %H:%M}"
+        )
