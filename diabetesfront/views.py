@@ -877,7 +877,20 @@ def start_patient_visit(request, patient_pk):
 
 @staff_member_required(login_url="admin_login")
 def appointment_list(request):
-    """Show appointments with optional patient and status filters."""
+    """Show appointments and mark scheduled appointments overdue by 24 hours as missed."""
+
+    # This check runs whenever an authorised administrator opens or reloads
+    # the appointment dashboard. It does not require a paid scheduled task.
+    now = timezone.now()
+    overdue_cutoff = now - timezone.timedelta(hours=24)
+
+    Appointment.objects.filter(
+        status=Appointment.Status.SCHEDULED,
+        scheduled_at__lte=overdue_cutoff,
+    ).update(
+        status=Appointment.Status.MISSED,
+        updated_at=now,
+    )
 
     search_query = request.GET.get("q", "").strip()
     status_filter = request.GET.get("status", "").strip()
