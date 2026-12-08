@@ -688,6 +688,87 @@
             }
         }
 
+
+        /* BMI CALCULATOR */
+        .bmi-calculator {
+            margin: 18px 0 22px;
+            padding: 17px;
+            border: 1px solid #d5e5e9;
+            border-left: 4px solid #1597bb;
+            border-radius: 10px;
+            background: #f5fbfd;
+            text-align: left;
+        }
+
+        .bmi-calculator h3 {
+            margin: 0 0 7px;
+            color: #126e82;
+            font-size: 17px;
+        }
+
+        .bmi-calculator p {
+            margin: 0 0 13px;
+            color: #66757c;
+            font-size: 12px;
+            text-align: left;
+        }
+
+        .bmi-inputs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .bmi-input-group label {
+            display: block;
+            margin-bottom: 6px;
+            color: #34454d;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .bmi-input-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #d5dfe4;
+            border-radius: 8px;
+            background: white;
+            font: inherit;
+        }
+
+        .bmi-calculate-button {
+            width: 100%;
+            margin-top: 12px;
+            padding: 11px;
+            border: 0;
+            border-radius: 8px;
+            color: white;
+            background: linear-gradient(135deg, #1597bb, #126e82);
+            cursor: pointer;
+            font: inherit;
+            font-weight: 600;
+        }
+
+        .bmi-calculator-message {
+            min-height: 18px;
+            margin-top: 9px !important;
+            color: #126e82 !important;
+            font-size: 12px !important;
+        }
+
+        .male-pregnancy-note {
+            margin-top: 5px;
+            color: #126e82;
+            font-size: 11px;
+            text-align: left;
+        }
+
+        @media (max-width: 480px) {
+            .bmi-inputs {
+                grid-template-columns: 1fr;
+            }
+        }
+
     </style>
 
 </head>
@@ -760,6 +841,56 @@
 </div>
             </div>
 
+
+            <!-- BMI CALCULATOR -->
+            <section class="bmi-calculator" aria-labelledby="bmiCalculatorTitle">
+                <h3 id="bmiCalculatorTitle">BMI Calculator</h3>
+                <p>
+                    Enter the patient's weight and height to calculate BMI.
+                    The result will be placed in the BMI field below.
+                </p>
+
+                <div class="bmi-inputs">
+                    <div class="bmi-input-group">
+                        <label for="weightKg">Weight (kg)</label>
+                        <input
+                            type="number"
+                            id="weightKg"
+                            min="1"
+                            max="500"
+                            step="0.1"
+                            placeholder="e.g. 75"
+                        >
+                    </div>
+
+                    <div class="bmi-input-group">
+                        <label for="heightCm">Height (cm)</label>
+                        <input
+                            type="number"
+                            id="heightCm"
+                            min="50"
+                            max="250"
+                            step="0.1"
+                            placeholder="e.g. 170"
+                        >
+                    </div>
+                </div>
+
+                <button
+                    type="button"
+                    class="bmi-calculate-button"
+                    id="calculateBmiButton"
+                >
+                    Calculate and Insert BMI
+                </button>
+
+                <p
+                    class="bmi-calculator-message"
+                    id="bmiCalculatorMessage"
+                    aria-live="polite"
+                ></p>
+            </section>
+
             <table>
 
                 <!-- PREGNANCIES -->
@@ -781,9 +912,16 @@
                             min="0"
                             max="20"
                             step="1"
-                            value="{{ n1 }}"
+                            value="{% if is_male %}0{% else %}{{ n1|default:'' }}{% endif %}"
                             placeholder="0 - 20"
+                            {% if is_male %}readonly{% endif %}
                             required>
+
+                        {% if is_male %}
+                            <div class="male-pregnancy-note">
+                                Male patient: pregnancies are automatically set to 0.
+                            </div>
+                        {% endif %}
 
                         <div
                             id="pregnanciesError"
@@ -1024,6 +1162,48 @@
 
         const resetButton =
             document.getElementById("resetButton");
+
+        // BMI calculator: BMI = weight in kg / (height in metres squared).
+        const calculateBmiButton = document.getElementById("calculateBmiButton");
+        const weightInput = document.getElementById("weightKg");
+        const heightInput = document.getElementById("heightCm");
+        const bmiInput = document.getElementById("bmi");
+        const bmiCalculatorMessage = document.getElementById("bmiCalculatorMessage");
+
+        calculateBmiButton.addEventListener("click", function() {
+            const weight = Number(weightInput.value);
+            const heightCm = Number(heightInput.value);
+
+            if (
+                !Number.isFinite(weight) ||
+                !Number.isFinite(heightCm) ||
+                weight <= 0 ||
+                heightCm <= 0
+            ) {
+                bmiCalculatorMessage.textContent =
+                    "Enter a valid weight and height greater than zero.";
+                return;
+            }
+
+            const heightMetres = heightCm / 100;
+            const calculatedBmi = weight / (heightMetres * heightMetres);
+
+            if (!Number.isFinite(calculatedBmi)) {
+                bmiCalculatorMessage.textContent =
+                    "BMI could not be calculated. Check the entered measurements.";
+                return;
+            }
+
+            const roundedBmi = Math.round(calculatedBmi * 10) / 10;
+            bmiInput.value = roundedBmi.toFixed(1);
+
+            // Trigger the existing validation handler to clear old BMI errors.
+            bmiInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+            bmiCalculatorMessage.textContent =
+                "Calculated BMI: " + roundedBmi.toFixed(1) +
+                ". The value has been inserted into the BMI field.";
+        });
 
 
         /*

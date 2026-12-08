@@ -177,6 +177,58 @@
                 height: 280px;
             }
         }
+
+        .gender-panel {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #e5eef1;
+            border-left: 5px solid #1597bb;
+            border-radius: 10px;
+            background: #f5fbfd;
+        }
+
+        .gender-form {
+            display: flex;
+            align-items: end;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 14px;
+        }
+
+        .gender-form label {
+            display: block;
+            margin-bottom: 6px;
+            color: #126e82;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .gender-form select {
+            min-width: 220px;
+            padding: 11px;
+            border: 1px solid #ccdce2;
+            border-radius: 8px;
+            background: white;
+            font: inherit;
+        }
+
+        .notice {
+            margin: 12px 0;
+            padding: 12px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+        }
+
+        .notice.success {
+            color: #17633a;
+            background: #eaf7ef;
+        }
+
+        .notice.error {
+            color: #9b2c2c;
+            background: #fff0f0;
+        }
+
     </style>
 </head>
 
@@ -190,6 +242,53 @@
         <strong>{{ patient.patient_id }}</strong>
         · Registered {{ patient.created_at|date:"d M Y" }}
     </p>
+
+    <!-- PATIENT GENDER -->
+    <section class="gender-panel">
+        <h2>Patient Information</h2>
+        <p>
+            <strong>Recorded gender:</strong>
+            {{ patient.get_gender_display|default:"Not recorded" }}
+        </p>
+
+        {% if request.GET.gender_updated %}
+            <div class="notice success" role="status">
+                Patient gender updated successfully.
+            </div>
+        {% endif %}
+
+        {% if request.GET.gender_error %}
+            <div class="notice error" role="alert">
+                Invalid gender selection. Please try again.
+            </div>
+        {% endif %}
+
+        <form
+            class="gender-form"
+            method="post"
+            action="{% url 'update_patient_gender' patient.pk %}"
+        >
+            {% csrf_token %}
+            <div>
+                <label for="profile_gender">Edit gender</label>
+                <select id="profile_gender" name="gender">
+                    <option value="" {% if not patient.gender %}selected{% endif %}>
+                        Not recorded
+                    </option>
+                    {% for value, label in gender_choices %}
+                        <option value="{{ value }}" {% if patient.gender == value %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button class="button" type="submit">Save Gender</button>
+        </form>
+        <p class="muted">
+            Updating gender does not alter previous screening or prediction records.
+            It applies to future screening and prediction entries.
+        </p>
+    </section>
 
     <div class="card">
         <strong>Total recorded visits:</strong> {{ total_visits }}

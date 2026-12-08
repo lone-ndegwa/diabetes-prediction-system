@@ -14,5 +14,5 @@
 {% for patient in patients %}<tr><td>{{ patient.patient_id }}</td><td>{{ patient.patient_name }}</td><td>{{ patient.created_at|date:"d M Y" }}</td><td>{{ patient.visits.count }}</td><td><a class="button" href="{% url 'patient_profile' patient.pk %}">View profile</a></td></tr>{% empty %}<tr><td colspan="5" class="empty">No patients found.</td></tr>{% endfor %}
 </tbody></table></div>
 <div class="pagination"><span>Page {{ patients.number }} of {{ patients.paginator.num_pages }}</span><span>{% if patients.has_previous %}<a href="?q={{ search_query|urlencode }}&page={{ patients.previous_page_number }}">Previous</a>{% endif %}{% if patients.has_next %}<a href="?q={{ search_query|urlencode }}&page={{ patients.next_page_number }}">Next</a>{% endif %}</span></div>
-<div class="actions"><a class="button" href="{% url 'patient_records' %}">Records dashboard</a><a class="button" href="{% url 'home' %}">Home</a></div>
+<div class="actions"><a class="button" href="{% url 'patient_gender_management' %}">Manage Patient Genders</a><a class="button" href="{% url 'patient_records' %}">Records dashboard</a><a class="button" href="{% url 'home' %}">Home</a></div>
 </main></body></html>

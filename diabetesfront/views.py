@@ -1,5 +1,7 @@
 
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
+from urllib.parse import urlencode
 from django.views.decorators.http import require_POST
 from django.db import transaction
 from django.db.models import Q, Max
@@ -233,6 +235,9 @@ def symptoms(request):
             return render(request, "symptoms.html", {
                 "patient_id": active_patient.patient_id,
                 "patient_name": active_patient.patient_name,
+                "gender": active_patient.gender,
+                "gender_locked": bool(active_patient.gender),
+                "gender_choices": Patient.Gender.choices,
                 "visit_number": active_visit.visit_number,
                 "returning_patient": True,
             })
@@ -240,7 +245,11 @@ def symptoms(request):
         # A normal new-screening visit starts with a clean session.
         request.session.pop(PATIENT_SESSION_KEY, None)
         request.session.pop(VISIT_SESSION_KEY, None)
-        return render(request, "symptoms.html")
+        return render(request, "symptoms.html", {
+            "gender_choices": Patient.Gender.choices,
+            "gender": "",
+            "gender_locked": False,
+        })
 
     # Only GET and POST are supported.
     if request.method != "POST":
@@ -263,16 +272,49 @@ def symptoms(request):
         "patient_name", ""
     ).strip()
 
+    gender = request.POST.get("gender", "").strip().lower()
+
+    session_patient_pk = request.session.get(PATIENT_SESSION_KEY)
+    session_patient = (
+        Patient.objects.filter(pk=session_patient_pk).first()
+        if session_patient_pk else None
+    )
+    gender_locked = bool(session_patient and session_patient.gender)
+
     # Preserve submitted values if validation fails.
     context = {
         "patient_id": patient_id,
         "patient_name": patient_name,
+        "gender": gender,
+        "gender_locked": gender_locked,
+        "gender_choices": Patient.Gender.choices,
     }
 
     for index in range(1, 9):
         context[f"symptom{index}"] = request.POST.get(
             f"symptom{index}", ""
         )
+
+    # --------------------------------------------------------
+    # Validate gender
+    # --------------------------------------------------------
+
+    valid_genders = set(Patient.Gender.values)
+
+    if gender not in valid_genders:
+        context["error"] = "Please select the patient's gender."
+        return render(request, "symptoms.html", context)
+
+    # If this is a returning patient whose gender is already recorded,
+    # do not allow the submitted form to change it.
+    if gender_locked and session_patient.gender != gender:
+        context["gender"] = session_patient.gender
+        context["error"] = (
+            "The recorded gender for this patient cannot be changed "
+            "during a screening. Please contact an administrator if "
+            "the patient record needs correction."
+        )
+        return render(request, "symptoms.html", context)
 
     # --------------------------------------------------------
     # Validate patient details
@@ -362,7 +404,8 @@ def symptoms(request):
         patient, created = Patient.objects.get_or_create(
             patient_id=patient_id,
             defaults={
-                "patient_name": patient_name
+                "patient_name": patient_name,
+                "gender": gender,
             }
         )
 
@@ -384,6 +427,19 @@ def symptoms(request):
                 "symptoms.html",
                 context
             )
+
+        if patient.gender:
+            if patient.gender != gender:
+                context["gender"] = patient.gender
+                context["gender_locked"] = True
+                context["error"] = (
+                    "The selected gender does not match the gender "
+                    "already recorded for this Patient ID."
+                )
+                return render(request, "symptoms.html", context)
+        else:
+            patient.gender = gender
+            patient.save(update_fields=["gender"])
 
         # Reuse the visit selected by Patient Management, if present.
         active_visit_pk = request.session.get(VISIT_SESSION_KEY)
@@ -436,7 +492,10 @@ def symptoms(request):
             else "No Symptom-Based Indication"
         ),
         "visit_number": active_visit.visit_number,
-    "returning_patient": not created,
+        "returning_patient": not created,
+        "gender": patient.gender,
+        "gender_locked": True,
+        "gender_choices": Patient.Gender.choices,
     })
 
     return render(
@@ -482,6 +541,8 @@ def predict(request):
             "patient_id": patient.patient_id,
             "patient_name": patient.patient_name,
             "visit_number": visit.visit_number,
+            "is_male": patient.gender == Patient.Gender.MALE,
+            "n1": 0 if patient.gender == Patient.Gender.MALE else "",
         }
     )
 
@@ -576,6 +637,13 @@ def result(request):
         for field in ranges
     }
 
+    is_male = patient.gender == Patient.Gender.MALE
+
+    # Enforce this on the server, not only in the browser.
+    # A male patient's pregnancy count is always stored as zero.
+    if is_male:
+        values["n1"] = "0"
+
     # --------------------------------------------------------
     # Shared context for validation errors
     # --------------------------------------------------------
@@ -585,6 +653,7 @@ def result(request):
             "error": error,
             "patient_id": patient_id,
             "patient_name": patient_name,
+            "is_male": is_male,
             **values,
         }
 
@@ -802,6 +871,115 @@ def patient_management(request):
 
 
 @staff_member_required(login_url="admin_login")
+@require_POST
+def update_patient_gender(request, patient_pk):
+    """Update one patient's gender from their individual profile."""
+
+    patient = get_object_or_404(Patient, pk=patient_pk)
+    selected_gender = request.POST.get("gender", "").strip()
+    valid_genders = {value for value, label in Patient.Gender.choices}
+
+    if selected_gender not in valid_genders and selected_gender != "":
+        profile_url = reverse(
+            "patient_profile",
+            kwargs={"patient_pk": patient.pk}
+        )
+        return redirect(f"{profile_url}?gender_error=1")
+
+    patient.gender = selected_gender
+    patient.save(update_fields=["gender"])
+
+    profile_url = reverse(
+        "patient_profile",
+        kwargs={"patient_pk": patient.pk}
+    )
+    return redirect(f"{profile_url}?gender_updated=1")
+
+
+@staff_member_required(login_url="admin_login")
+def patient_gender_management(request):
+    """Search, filter and bulk-update gender for existing patients."""
+
+    search_query = request.GET.get("q", "").strip()
+    gender_filter = request.GET.get("gender", "").strip()
+    page_number = request.GET.get("page", "1")
+
+    patients = Patient.objects.all().order_by("patient_id")
+
+    if search_query:
+        patients = patients.filter(
+            Q(patient_id__icontains=search_query) |
+            Q(patient_name__icontains=search_query)
+        )
+
+    valid_genders = {value for value, label in Patient.Gender.choices}
+
+    if gender_filter == "unassigned":
+        patients = patients.filter(gender="")
+    elif gender_filter in valid_genders:
+        patients = patients.filter(gender=gender_filter)
+    else:
+        gender_filter = ""
+
+    if request.method == "POST":
+        submitted_patient_ids = request.POST.getlist("patient_ids")
+        patients_to_update = Patient.objects.filter(
+            pk__in=submitted_patient_ids
+        )
+
+        updated_patients = []
+        invalid_values = 0
+
+        for patient in patients_to_update:
+            submitted_gender = request.POST.get(
+                f"gender_{patient.pk}", ""
+            ).strip()
+
+            if submitted_gender not in valid_genders and submitted_gender != "":
+                invalid_values += 1
+                continue
+
+            if patient.gender != submitted_gender:
+                patient.gender = submitted_gender
+                updated_patients.append(patient)
+
+        if updated_patients:
+            Patient.objects.bulk_update(updated_patients, ["gender"])
+
+        query = urlencode({
+            "q": search_query,
+            "gender": gender_filter,
+            "page": page_number,
+            "updated": len(updated_patients),
+            "invalid": invalid_values,
+        })
+        return redirect(
+            f"{reverse('patient_gender_management')}?{query}"
+        )
+
+    patient_page = Paginator(patients, 25).get_page(page_number)
+
+    context = {
+        "patients": patient_page,
+        "search_query": search_query,
+        "gender_filter": gender_filter,
+        "gender_choices": Patient.Gender.choices,
+        "total_patients": Patient.objects.count(),
+        "unassigned_gender_count": Patient.objects.filter(gender="").count(),
+        "male_count": Patient.objects.filter(
+            gender=Patient.Gender.MALE
+        ).count(),
+        "female_count": Patient.objects.filter(
+            gender=Patient.Gender.FEMALE
+        ).count(),
+        "updated_count": request.GET.get("updated", ""),
+        "invalid_count": request.GET.get("invalid", ""),
+    }
+
+    return render(request, "patient_gender_management.html", context)
+
+
+@staff_member_required(login_url="admin_login")
 def patient_profile(request, patient_pk):
     """Show one patient's visit timeline and historical records."""
     patient = Patient.objects.get(pk=patient_pk)
@@ -851,6 +1029,7 @@ def patient_profile(request, patient_pk):
         "risk_chart_labels": risk_chart_labels,
         "risk_chart_values": risk_chart_values,
         "appointments": patient.appointments.all().order_by("-scheduled_at"),
+        "gender_choices": Patient.Gender.choices,
     })
 
 

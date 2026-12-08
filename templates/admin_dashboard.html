@@ -335,6 +335,7 @@
 
     <div class="nav-label">Patient Management</div>
     <a class="nav-link" href="{% url 'patient_management' %}">♙ Patient Directory</a>
+    <a class="nav-link" href="{% url 'patient_gender_management' %}">⚥ Gender Management</a>
     <a class="nav-link" href="{% url 'patient_records' %}">▤ Patient Records</a>
 
     <div class="nav-label">Screening and Predictions</div>
@@ -474,6 +475,11 @@
             <a class="quick-link" href="{% url 'patient_management' %}">
                 Patient Directory
                 <span>Search patients and open individual profiles</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'patient_gender_management' %}">
+                Patient Gender Management
+                <span>Assign or correct gender for existing patients</span>
             </a>
 
             <a class="quick-link" href="{% url 'patient_records' %}">

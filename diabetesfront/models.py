@@ -6,8 +6,25 @@ from django.db import models
 # ============================================================
 
 class Patient(models.Model):
+
+    class Gender(models.TextChoices):
+        MALE = "male", "Male"
+        FEMALE = "female", "Female"
+        OTHER = "other", "Other"
+        PREFER_NOT_TO_SAY = "prefer_not_to_say", "Prefer not to say"
+
     patient_id = models.CharField(max_length=20, unique=True)
     patient_name = models.CharField(max_length=150)
+
+    # Blank is allowed so existing patient records remain valid until
+    # their gender is collected during a future screening.
+    gender = models.CharField(
+        max_length=20,
+        choices=Gender.choices,
+        blank=True,
+        default=""
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

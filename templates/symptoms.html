@@ -206,7 +206,8 @@
         font-weight: 600;
     }
 
-    .form-group input {
+    .form-group input,
+    .form-group select {
         display: block;
         width: 100%;
         padding: 12px 13px;
@@ -219,12 +220,14 @@
         outline: none;
     }
 
-    .form-group input:focus {
+    .form-group input:focus,
+    .form-group select:focus {
         border-color: #08a6d5;
         box-shadow: 0 0 0 3px rgba(8, 166, 213, 0.12);
     }
 
-    .form-group input[readonly] {
+    .form-group input[readonly],
+    .form-group select:disabled {
         background: #edf3f5;
         color: #52636a;
         cursor: not-allowed;
@@ -982,6 +985,35 @@
 
     </div>
 
+    <div class="form-group">
+        <label for="gender">Gender</label>
+
+        <select
+            id="gender"
+            name="gender"
+            {% if gender_locked or saved %}disabled{% endif %}
+            required
+        >
+            <option value="">Select gender</option>
+            {% for value, label in gender_choices %}
+                <option value="{{ value }}" {% if gender == value %}selected{% endif %}>
+                    {{ label }}
+                </option>
+            {% endfor %}
+        </select>
+
+        {% if gender_locked and not saved %}
+            <input type="hidden" name="gender" value="{{ gender }}">
+            <small class="section-description">
+                Gender is already recorded for this patient.
+            </small>
+        {% elif not gender_locked %}
+            <small class="section-description">
+                This information is saved to the patient record.
+            </small>
+        {% endif %}
+    </div>
+
 </div>
 
     <!-- =========================
@@ -1566,6 +1598,12 @@
             if (input.type !== "hidden") input.readOnly = true;
             if (input.type === "radio") input.disabled = true;
         });
+
+        const genderSelect = document.getElementById("gender");
+        if (genderSelect) {
+            genderSelect.disabled = true;
+        }
+
         document.getElementById("evaluateButton").style.display = "none";
         resultSection.scrollIntoView({behavior: "smooth", block: "start"});
     }
