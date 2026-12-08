@@ -843,6 +843,33 @@
 
 }
 
+
+    .dashboard-navigation {
+        display: flex;
+        justify-content: flex-start;
+        margin-bottom: 22px;
+    }
+
+    .dashboard-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px;
+        border: 1px solid #08a6d5;
+        border-radius: 8px;
+        color: #007fa8;
+        background: #ffffff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 600;
+        transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .dashboard-button:hover {
+        background: #eef9fc;
+        transform: translateY(-1px);
+    }
+
 </style>
 
 </head>
@@ -850,6 +877,12 @@
 <body>
 
 <div class="main">
+
+<div class="dashboard-navigation">
+    <a href="{% url 'admin_dashboard' %}" class="dashboard-button">
+        ← Administrator Dashboard
+    </a>
+</div>
 
 <form id="symptomForm" method="POST" action="{% url 'symptoms' %}">
     {% csrf_token %}
