@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administrator Dashboard | Diabetes Prediction System</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Arial, sans-serif;
+            color: #344054;
+            background: #f3f8fa;
+        }
+
+        .sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: 250px;
+            padding: 25px 16px;
+            overflow-y: auto;
+            color: white;
+            background: linear-gradient(180deg, #126e82, #0b4658);
+        }
+
+        .brand {
+            padding: 0 12px 24px;
+            border-bottom: 1px solid rgba(255,255,255,.18);
+        }
+
+        .brand h2 {
+            margin: 0 0 6px;
+            color: white;
+            font-size: 19px;
+        }
+
+        .brand p {
+            margin: 0;
+            color: rgba(255,255,255,.72);
+            font-size: 12px;
+        }
+
+        .nav-label {
+            margin: 23px 12px 8px;
+            color: rgba(255,255,255,.58);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            text-transform: uppercase;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            margin: 4px 0;
+            padding: 11px 12px;
+            border-radius: 8px;
+            color: rgba(255,255,255,.88);
+            text-decoration: none;
+            font-size: 13px;
+            transition: background .2s ease;
+        }
+
+        .nav-link:hover,
+        .nav-link.active {
+            color: white;
+            background: rgba(255,255,255,.16);
+        }
+
+        .logout-form {
+            margin-top: 26px;
+            padding: 0 12px;
+        }
+
+        .logout-button {
+            width: 100%;
+            padding: 11px;
+            border: 1px solid rgba(255,255,255,.3);
+            border-radius: 8px;
+            color: white;
+            background: transparent;
+            text-align: left;
+            cursor: pointer;
+            font: inherit;
+            font-size: 13px;
+        }
+
+        .logout-button:hover {
+            background: rgba(255,255,255,.12);
+        }
+
+        .main {
+            min-height: 100vh;
+            margin-left: 250px;
+            padding: 32px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .topbar h1 {
+            margin: 0 0 5px;
+            color: #126e82;
+            font-size: 27px;
+        }
+
+        .topbar p {
+            margin: 0;
+            color: #77838b;
+            font-size: 13px;
+        }
+
+        .admin-user {
+            padding: 10px 14px;
+            border: 1px solid #e2edf0;
+            border-radius: 9px;
+            background: white;
+            color: #126e82;
+            font-size: 13px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .stat-card {
+            padding: 20px;
+            border: 1px solid #e5eef1;
+            border-radius: 12px;
+            background: white;
+            box-shadow: 0 3px 12px rgba(18,110,130,.04);
+        }
+
+        .stat-card p {
+            margin: 0 0 9px;
+            color: #77838b;
+            font-size: 12px;
+        }
+
+        .stat-card strong {
+            display: block;
+            color: #126e82;
+            font-size: 29px;
+            line-height: 1.2;
+        }
+
+        .stat-card small {
+            display: block;
+            margin-top: 6px;
+            color: #8a969d;
+            font-size: 11px;
+        }
+
+        .content-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+            gap: 18px;
+            align-items: start;
+        }
+
+        .panel {
+            margin-bottom: 20px;
+            padding: 22px;
+            border: 1px solid #e5eef1;
+            border-radius: 13px;
+            background: white;
+            box-shadow: 0 3px 12px rgba(18,110,130,.04);
+        }
+
+        .panel h2 {
+            margin: 0 0 7px;
+            color: #126e82;
+            font-size: 17px;
+        }
+
+        .panel-description {
+            margin: 0 0 18px;
+            color: #89949a;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            height: 300px;
+        }
+
+        .empty {
+            padding: 25px 10px;
+            border-radius: 9px;
+            color: #89949a;
+            background: #f5fbfd;
+            text-align: center;
+            font-size: 13px;
+        }
+
+        .appointment-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .appointment-table th,
+        .appointment-table td {
+            padding: 11px 7px;
+            border-bottom: 1px solid #edf2f4;
+            text-align: left;
+            font-size: 12px;
+        }
+
+        .appointment-table th {
+            color: #126e82;
+            background: #f5fbfd;
+            font-weight: 600;
+        }
+
+        .appointment-table a {
+            color: #1597bb;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        .quick-links {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 11px;
+        }
+
+        .quick-link {
+            display: block;
+            padding: 15px;
+            border: 1px solid #e2edf0;
+            border-radius: 9px;
+            color: #126e82;
+            background: #f8fcfd;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .quick-link:hover {
+            border-color: #1597bb;
+            background: #eef9fc;
+        }
+
+        .quick-link span {
+            display: block;
+            margin-top: 5px;
+            color: #89949a;
+            font-size: 11px;
+            font-weight: 400;
+        }
+
+        .footer-note {
+            margin-top: 25px;
+            color: #98a2a8;
+            text-align: center;
+            font-size: 11px;
+        }
+
+        @media (max-width: 1050px) {
+            .stats {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .content-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 700px) {
+            .sidebar {
+                position: static;
+                width: 100%;
+                max-height: none;
+            }
+
+            .main {
+                margin-left: 0;
+                padding: 20px 14px;
+            }
+
+            .stats {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+            }
+
+            .stat-card {
+                padding: 15px;
+            }
+
+            .stat-card strong {
+                font-size: 24px;
+            }
+
+            .topbar {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+
+            .quick-links {
+                grid-template-columns: 1fr;
+            }
+
+            .panel {
+                padding: 16px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<aside class="sidebar">
+    <div class="brand">
+        <h2>Diabetes Prediction</h2>
+        <p>Administrator Workspace</p>
+    </div>
+
+    <div class="nav-label">Overview</div>
+    <a class="nav-link active" href="{% url 'admin_dashboard' %}">▦ Dashboard</a>
+
+    <div class="nav-label">Patient Management</div>
+    <a class="nav-link" href="{% url 'patient_management' %}">♙ Patient Directory</a>
+    <a class="nav-link" href="{% url 'patient_records' %}">▤ Patient Records</a>
+
+    <div class="nav-label">Screening and Predictions</div>
+    <a class="nav-link" href="{% url 'symptoms' %}">＋ Symptom Screening</a>
+    <a class="nav-link" href="{% url 'predict' %}">⌁ ML Prediction</a>
+
+    <div class="nav-label">Appointments</div>
+    <a class="nav-link" href="{% url 'appointment_list' %}">▣ Appointment Dashboard</a>
+    <a class="nav-link" href="{% url 'schedule_appointment' %}">＋ Schedule Appointment</a>
+
+    <div class="nav-label">Administration</div>
+    <a class="nav-link" href="{% url 'admin:index' %}">⚙ Django Administration</a>
+
+    <form class="logout-form" method="post" action="{% url 'admin_logout' %}">
+        {% csrf_token %}
+        <button class="logout-button" type="submit">↪ Log out</button>
+    </form>
+</aside>
+
+<main class="main">
+
+    <header class="topbar">
+        <div>
+            <h1>Administrator Dashboard</h1>
+            <p>System overview, patient activity and appointment management.</p>
+        </div>
+
+        <div class="admin-user">
+            Signed in as <strong>{{ request.user.username }}</strong>
+        </div>
+    </header>
+
+    <section class="stats">
+        <div class="stat-card">
+            <p>Registered patients</p>
+            <strong>{{ total_patients }}</strong>
+            <small>All patient profiles</small>
+        </div>
+
+        <div class="stat-card">
+            <p>Recorded visits</p>
+            <strong>{{ total_visits }}</strong>
+            <small>Historical and current visits</small>
+        </div>
+
+        <div class="stat-card">
+            <p>Symptom assessments</p>
+            <strong>{{ total_assessments }}</strong>
+            <small>Total completed assessments</small>
+        </div>
+
+        <div class="stat-card">
+            <p>ML predictions</p>
+            <strong>{{ total_predictions }}</strong>
+            <small>{{ positive_predictions }} positive · {{ negative_predictions }} negative</small>
+        </div>
+
+        <div class="stat-card">
+            <p>Total appointments</p>
+            <strong>{{ total_appointments }}</strong>
+            <small>{{ today_appointments }} scheduled for today (excluding cancelled)</small>
+        </div>
+
+        <div class="stat-card">
+            <p>Upcoming appointments</p>
+            <strong>{{ upcoming_appointments|length }}</strong>
+            <small>Next five scheduled appointments shown below</small>
+        </div>
+    </section>
+
+    <div class="content-grid">
+
+        <section class="panel">
+            <h2>Cumulative Positive Predictions</h2>
+            <p class="panel-description">
+                Running count of positive ML predictions across all recorded evaluations.
+            </p>
+
+            {% if chart_labels %}
+                <div class="chart-container">
+                    <canvas id="dashboardPredictionChart"></canvas>
+                </div>
+            {% else %}
+                <div class="empty">No prediction records are available yet.</div>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h2>Upcoming Appointments</h2>
+            <p class="panel-description">The next five appointments that are still scheduled.</p>
+
+            {% if upcoming_appointments %}
+                <div style="overflow-x:auto;">
+                    <table class="appointment-table">
+                        <thead>
+                            <tr>
+                                <th>Patient</th>
+                                <th>Date</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for appointment in upcoming_appointments %}
+                                <tr>
+                                    <td>
+                                        {{ appointment.patient.patient_name }}
+                                        <br>
+                                        <span style="color:#89949a;">{{ appointment.patient.patient_id }}</span>
+                                    </td>
+                                    <td>{{ appointment.scheduled_at|date:"d M, H:i" }}</td>
+                                    <td>
+                                        <a href="{% url 'appointment_detail' appointment.pk %}">Open</a>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty">There are no upcoming scheduled appointments.</div>
+            {% endif %}
+
+            <p style="margin:16px 0 0;">
+                <a href="{% url 'appointment_list' %}" style="color:#1597bb;text-decoration:none;font-size:13px;font-weight:600;">
+                    View all appointments →
+                </a>
+            </p>
+        </section>
+
+    </div>
+
+    <section class="panel">
+        <h2>Quick Access</h2>
+        <p class="panel-description">Open the main areas of the Diabetes Prediction System.</p>
+
+        <div class="quick-links">
+            <a class="quick-link" href="{% url 'patient_management' %}">
+                Patient Directory
+                <span>Search patients and open individual profiles</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'patient_records' %}">
+                Patient Records
+                <span>Review assessments, predictions and cumulative records</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'symptoms' %}">
+                Start Symptom Screening
+                <span>Register a patient or begin a screening</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'appointment_list' %}">
+                Appointment Management
+                <span>Review and update follow-up appointments</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'schedule_appointment' %}">
+                Schedule Appointment
+                <span>Create a follow-up for an existing patient</span>
+            </a>
+
+            <a class="quick-link" href="{% url 'admin:index' %}">
+                Django Administration
+                <span>Manage authorised Django admin functions</span>
+            </a>
+        </div>
+    </section>
+
+    <p class="footer-note">
+        Diabetes Prediction System · Restricted Administrator Access
+    </p>
+
+</main>
+
+{% if chart_labels %}
+    {{ chart_labels|json_script:"dashboard-chart-labels" }}
+    {{ cumulative_positive_cases|json_script:"dashboard-chart-values" }}
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const dashboardLabels = JSON.parse(
+            document.getElementById("dashboard-chart-labels").textContent
+        );
+
+        const dashboardValues = JSON.parse(
+            document.getElementById("dashboard-chart-values").textContent
+        );
+
+        new Chart(document.getElementById("dashboardPredictionChart"), {
+            type: "line",
+            data: {
+                labels: dashboardLabels,
+                datasets: [{
+                    label: "Cumulative positive predictions",
+                    data: dashboardValues,
+                    borderColor: "#1597bb",
+                    backgroundColor: "rgba(21, 151, 187, 0.12)",
+                    borderWidth: 3,
+                    fill: true,
+                    tension: 0.25,
+                    pointRadius: dashboardLabels.length > 40 ? 0 : 3,
+                    pointHoverRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    intersect: false,
+                    mode: "index"
+                },
+                plugins: {
+                    legend: {
+                        labels: {
+                            color: "#126e82"
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: "Total evaluations"
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        title: {
+                            display: true,
+                            text: "Cumulative positive cases"
+                        },
+                        ticks: {
+                            precision: 0
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+{% endif %}
+
+</body>
+</html>

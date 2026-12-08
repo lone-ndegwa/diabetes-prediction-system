@@ -188,3 +188,17 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 # --------------------------------------------------
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+
+# --------------------------------------------------
+# ADMINISTRATOR AUTHENTICATION REDIRECTS
+# --------------------------------------------------
+
+# Staff-only pages send unauthenticated users to our staff login page.
+LOGIN_URL = '/login/'
+
+# After a successful staff login, open the administrator dashboard.
+LOGIN_REDIRECT_URL = '/dashboard/'
+
+# After logout, return to the administrator login page.
+LOGOUT_REDIRECT_URL = '/login/'

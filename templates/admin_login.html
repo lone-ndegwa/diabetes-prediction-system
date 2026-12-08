@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administrator Login</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            font-family: "Segoe UI", Arial, sans-serif;
+            color: #344054;
+            background: linear-gradient(135deg, #e8f8ff, #dff7f2);
+        }
+        .login-card {
+            width: 100%;
+            max-width: 430px;
+            padding: 34px;
+            border-radius: 18px;
+            background: white;
+            box-shadow: 0 12px 35px rgba(18, 110, 130, .12);
+        }
+        h1 { margin: 0 0 8px; color: #126e82; font-size: 25px; }
+        .intro { margin: 0 0 25px; color: #77838b; font-size: 13px; line-height: 1.5; }
+        label { display: block; margin: 16px 0 7px; color: #126e82; font-size: 13px; font-weight: 600; }
+        input[type="text"], input[type="password"] {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccdce2;
+            border-radius: 8px;
+            font: inherit;
+        }
+        input:focus { outline: none; border-color: #1597bb; }
+        .button {
+            width: 100%;
+            margin-top: 22px;
+            padding: 13px;
+            border: 0;
+            border-radius: 8px;
+            color: white;
+            background: linear-gradient(135deg, #1597bb, #126e82);
+            cursor: pointer;
+            font: inherit;
+            font-weight: 600;
+        }
+        .errorlist, .form-error {
+            padding: 10px 12px;
+            border-radius: 8px;
+            color: #a93226;
+            background: #fff1f1;
+            font-size: 13px;
+            list-style: none;
+        }
+        .back { display: block; margin-top: 18px; color: #1597bb; text-align: center; text-decoration: none; font-size: 13px; }
+        .security-note { margin-top: 22px; color: #89949a; text-align: center; font-size: 11px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+<main class="login-card">
+    <h1>Administrator Login</h1>
+    <p class="intro">Sign in with an authorised staff or superuser account to access the Diabetes Prediction System dashboard.</p>
+
+    {% if form.non_field_errors %}
+        <div class="form-error">{{ form.non_field_errors }}</div>
+    {% endif %}
+
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <label for="{{ form.username.id_for_label }}">Username</label>
+        {{ form.username }}
+
+        <label for="{{ form.password.id_for_label }}">Password</label>
+        {{ form.password }}
+
+        {% if form.username.errors %}
+            <div class="form-error">{{ form.username.errors }}</div>
+        {% endif %}
+        {% if form.password.errors %}
+            <div class="form-error">{{ form.password.errors }}</div>
+        {% endif %}
+
+        <button class="button" type="submit">Sign in</button>
+    </form>
+
+    <a class="back" href="{% url 'home' %}">Back to public home page</a>
+
+    <p class="security-note">
+        Access is restricted to active Django staff accounts.
+    </p>
+</main>
+</body>
+</html>

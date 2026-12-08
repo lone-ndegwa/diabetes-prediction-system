@@ -353,6 +353,25 @@
                 max-width: 280px;
             }
         }
+
+        .admin-entry {
+            display: inline-block;
+            margin-top: 18px;
+            padding: 10px 18px;
+            border: 1px solid rgba(255, 255, 255, 0.55);
+            border-radius: 9px;
+            color: white;
+            background: rgba(255, 255, 255, 0.12);
+            text-decoration: none;
+            font-size: 14px;
+            transition: background 0.2s ease, transform 0.2s ease;
+        }
+
+        .admin-entry:hover {
+            background: rgba(255, 255, 255, 0.22);
+            transform: translateY(-2px);
+        }
+
     </style>
 </head>
 
@@ -375,8 +394,19 @@
         </p>
 
         <form action="{% url 'symptoms' %}">
-    <input type="submit" value="Let's Get Started">
-</form>
+            <input type="submit" value="Let's Get Started">
+        </form>
+
+        {% if user.is_authenticated and user.is_staff %}
+            <a href="{% url 'admin_dashboard' %}" class="admin-entry">
+                Open Administrator Dashboard
+            </a>
+        {% else %}
+            <a href="{% url 'admin_login' %}" class="admin-entry">
+                Administrator Login
+            </a>
+        {% endif %}
+
 
 
         <div class="features">

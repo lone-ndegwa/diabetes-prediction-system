@@ -5,6 +5,9 @@ from django.db import transaction
 from django.db.models import Q, Max
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
+from django.contrib.auth import login as auth_login, logout as auth_logout
+from django.contrib.auth.forms import AuthenticationForm
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
 from datetime import datetime
 
@@ -77,7 +80,135 @@ def create_patient_visit(patient):
 # ============================================================
 
 def home(request):
+    # Staff members who visit the public home page are taken to the dashboard.
+    if request.user.is_authenticated and request.user.is_staff:
+        return redirect("admin_dashboard")
+
     return render(request, "index.html")
+
+
+# ============================================================
+# ADMINISTRATOR AUTHENTICATION
+# ============================================================
+
+def admin_login(request):
+    """Authenticate staff users and send them to the administrator dashboard."""
+
+    if request.user.is_authenticated and request.user.is_staff:
+        return redirect("admin_dashboard")
+
+    redirect_to = request.GET.get("next", "")
+
+    if request.method == "POST":
+        form = AuthenticationForm(request, data=request.POST)
+        redirect_to = request.POST.get("next", "")
+
+        if form.is_valid():
+            user = form.get_user()
+
+            if user.is_active and user.is_staff:
+                auth_login(request, user)
+
+                if not url_has_allowed_host_and_scheme(
+                    url=redirect_to,
+                    allowed_hosts={request.get_host()},
+                    require_https=request.is_secure(),
+                ):
+                    redirect_to = ""
+
+                return redirect(redirect_to or "admin_dashboard")
+
+            form.add_error(
+                None,
+                "This account does not have administrator access."
+            )
+    else:
+        form = AuthenticationForm(request)
+
+    return render(request, "admin_login.html", {
+        "form": form,
+        "next": redirect_to,
+    })
+
+
+@require_POST
+def admin_logout(request):
+    """End the current administrator session."""
+    auth_logout(request)
+    return redirect("admin_login")
+
+
+# ============================================================
+# ADMINISTRATOR DASHBOARD
+# ============================================================
+
+@staff_member_required(login_url="admin_login")
+def admin_dashboard(request):
+    """Display system-wide statistics and administrator shortcuts."""
+
+    now = timezone.now()
+    today = timezone.localdate()
+
+    upcoming_appointments = (
+        Appointment.objects
+        .filter(
+            status=Appointment.Status.SCHEDULED,
+            scheduled_at__gte=now,
+        )
+        .select_related("patient")
+        .order_by("scheduled_at", "pk")[:5]
+    )
+
+    today_appointments = Appointment.objects.filter(
+        scheduled_at__date=today
+    ).exclude(
+        status=Appointment.Status.CANCELLED
+    ).count()
+
+    positive_predictions = PredictionRecord.objects.filter(
+        prediction_result="Higher Predicted Risk"
+    ).count()
+
+    negative_predictions = PredictionRecord.objects.filter(
+        prediction_result="Lower Predicted Risk"
+    ).count()
+
+    # Reuse the cumulative-positive logic already used on the records page.
+    prediction_results = (
+        PredictionRecord.objects
+        .order_by("created_at", "pk")
+        .values_list("prediction_result", flat=True)
+    )
+
+    chart_labels = []
+    cumulative_positive_cases = []
+    positive_count = 0
+
+    for evaluation_number, result_value in enumerate(
+        prediction_results, start=1
+    ):
+        if result_value == "Higher Predicted Risk":
+            positive_count += 1
+
+        chart_labels.append(evaluation_number)
+        cumulative_positive_cases.append(positive_count)
+
+    context = {
+        "total_patients": Patient.objects.count(),
+        "total_visits": PatientVisit.objects.count(),
+        "total_assessments": SymptomAssessment.objects.count(),
+        "total_predictions": PredictionRecord.objects.count(),
+        "total_appointments": Appointment.objects.count(),
+        "today_appointments": today_appointments,
+        "upcoming_appointments": upcoming_appointments,
+        "positive_predictions": positive_predictions,
+        "negative_predictions": negative_predictions,
+        "chart_labels": chart_labels,
+        "cumulative_positive_cases": cumulative_positive_cases,
+        "today": today,
+    }
+
+    return render(request, "admin_dashboard.html", context)
 
 
 # ============================================================
@@ -647,7 +778,7 @@ def result(request):
 # PATIENT MANAGEMENT
 # ============================================================
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def patient_management(request):
     """Search and browse registered patients."""
     search_query = request.GET.get("q", "").strip()
@@ -670,7 +801,7 @@ def patient_management(request):
     })
 
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def patient_profile(request, patient_pk):
     """Show one patient's visit timeline and historical records."""
     patient = Patient.objects.get(pk=patient_pk)
@@ -723,7 +854,7 @@ def patient_profile(request, patient_pk):
     })
 
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 @require_POST
 def start_patient_visit(request, patient_pk):
     """Start a new screening visit for an existing patient."""
@@ -744,7 +875,7 @@ def start_patient_visit(request, patient_pk):
 # APPOINTMENT AND FOLLOW-UP MANAGEMENT
 # ============================================================
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def appointment_list(request):
     """Show appointments with optional patient and status filters."""
 
@@ -791,7 +922,7 @@ def appointment_list(request):
     return render(request, "appointment_list.html", context)
 
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def schedule_appointment(request):
     """Schedule an appointment for an already registered patient."""
 
@@ -880,7 +1011,7 @@ def schedule_appointment(request):
     })
 
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def appointment_detail(request, appointment_pk):
     """Display an appointment and allow an administrator to update its status."""
 
@@ -920,7 +1051,7 @@ def appointment_detail(request, appointment_pk):
 # ADMINISTRATOR PATIENT RECORDS DASHBOARD
 # ============================================================
 
-@staff_member_required
+@staff_member_required(login_url="admin_login")
 def patient_records(request):
 
     # --------------------------------------------------------
