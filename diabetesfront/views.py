@@ -1,5 +1,6 @@
 
 from django.shortcuts import render, redirect, get_object_or_404
+from django.http import HttpResponse
 from django.urls import reverse
 from urllib.parse import urlencode
 from django.views.decorators.http import require_POST
@@ -977,6 +978,606 @@ def patient_gender_management(request):
     }
 
     return render(request, "patient_gender_management.html", context)
+
+
+
+
+# ============================================================
+# PDF PATIENT REPORTS
+# ============================================================
+
+def _pdf_paragraph(text, style):
+    """Create a ReportLab paragraph with safely escaped dynamic text."""
+    from xml.sax.saxutils import escape
+    from reportlab.platypus import Paragraph
+
+    safe_text = escape(str(text)) if text is not None else ""
+    return Paragraph(safe_text or "—", style)
+
+
+def _build_patient_risk_chart(visits):
+    """Build a ReportLab chart of the positive-class probability per visit."""
+    from reportlab.graphics.shapes import (
+        Drawing, Line, String, Circle, PolyLine
+    )
+    from reportlab.lib import colors
+
+    drawing = Drawing(480, 245)
+
+    left = 52
+    right = 455
+    bottom = 45
+    top = 205
+    plot_width = right - left
+    plot_height = top - bottom
+
+    # Chart title and axis labels.
+    drawing.add(String(
+        left, 230, "Positive-class probability by patient visit",
+        fontName="Helvetica-Bold", fontSize=10,
+        fillColor=colors.HexColor("#126e82")
+    ))
+
+    # Horizontal grid lines and percentage labels.
+    for percentage in range(0, 101, 20):
+        y = bottom + (percentage / 100.0) * plot_height
+        drawing.add(Line(
+            left, y, right, y,
+            strokeColor=colors.HexColor("#dce8ec"),
+            strokeWidth=0.6
+        ))
+        drawing.add(String(
+            left - 10, y - 3, f"{percentage}%",
+            fontName="Helvetica", fontSize=7,
+            textAnchor="end", fillColor=colors.HexColor("#52636a")
+        ))
+
+    drawing.add(Line(
+        left, bottom, left, top,
+        strokeColor=colors.HexColor("#52636a"), strokeWidth=0.8
+    ))
+    drawing.add(Line(
+        left, bottom, right, bottom,
+        strokeColor=colors.HexColor("#52636a"), strokeWidth=0.8
+    ))
+
+    drawing.add(String(
+        12, 112, "Probability (%)",
+        fontName="Helvetica", fontSize=8,
+        fillColor=colors.HexColor("#52636a"),
+        angle=90
+    ))
+    drawing.add(String(
+        (left + right) / 2, 8, "Number of visits",
+        fontName="Helvetica", fontSize=8,
+        textAnchor="middle", fillColor=colors.HexColor("#52636a")
+    ))
+
+    visit_values = []
+    for visit in visits:
+        predictions = list(
+            visit.predictions.all().order_by("created_at", "pk")
+        )
+        if predictions:
+            visit_values.append(float(predictions[-1].probability))
+        else:
+            visit_values.append(None)
+
+    count = len(visit_values)
+    if count == 0:
+        drawing.add(String(
+            (left + right) / 2, (bottom + top) / 2,
+            "No numbered visits available",
+            fontName="Helvetica", fontSize=10,
+            textAnchor="middle", fillColor=colors.HexColor("#777777")
+        ))
+        return drawing
+
+    def point_for(index, value):
+        if count == 1:
+            x = (left + right) / 2
+        else:
+            x = left + (index / (count - 1)) * plot_width
+        y = bottom + (max(0, min(100, value)) / 100.0) * plot_height
+        return x, y
+
+    # Draw separate line segments so visits without predictions remain gaps.
+    current_segment = []
+    plotted_points = []
+
+    for index, value in enumerate(visit_values):
+        if value is None:
+            if len(current_segment) >= 2:
+                drawing.add(PolyLine(
+                    current_segment,
+                    strokeColor=colors.HexColor("#1597bb"),
+                    strokeWidth=2
+                ))
+            current_segment = []
+            continue
+
+        point = point_for(index, value)
+        current_segment.extend(point)
+        plotted_points.append((point, index, value))
+
+    if len(current_segment) >= 4:
+        drawing.add(PolyLine(
+            current_segment,
+            strokeColor=colors.HexColor("#1597bb"),
+            strokeWidth=2
+        ))
+
+    for (x, y), index, value in plotted_points:
+        drawing.add(Circle(
+            x, y, 3.5,
+            fillColor=colors.HexColor("#126e82"),
+            strokeColor=colors.white,
+            strokeWidth=0.8
+        ))
+        drawing.add(String(
+            x, bottom - 13, str(index + 1),
+            fontName="Helvetica", fontSize=7,
+            textAnchor="middle", fillColor=colors.HexColor("#52636a")
+        ))
+
+    if not plotted_points:
+        drawing.add(String(
+            (left + right) / 2, (bottom + top) / 2,
+            "No predictions recorded for these visits",
+            fontName="Helvetica", fontSize=9,
+            textAnchor="middle", fillColor=colors.HexColor("#777777")
+        ))
+
+    return drawing
+
+
+def _generate_patient_pdf(patient, selected_visit=None):
+    """Generate a complete patient PDF or a report for one selected visit."""
+    from io import BytesIO
+    from reportlab.lib import colors
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+        PageBreak, KeepTogether
+    )
+
+    buffer = BytesIO()
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=18 * mm,
+        leftMargin=18 * mm,
+        topMargin=18 * mm,
+        bottomMargin=18 * mm,
+        title=f"Patient Screening Report - {patient.patient_id}",
+        author="Diabetes Prediction System",
+    )
+
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(
+        name="ReportTitle",
+        parent=styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=19,
+        leading=23,
+        textColor=colors.HexColor("#126e82"),
+        alignment=TA_LEFT,
+        spaceAfter=4,
+    ))
+    styles.add(ParagraphStyle(
+        name="SectionHeading",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=12,
+        leading=15,
+        textColor=colors.HexColor("#126e82"),
+        spaceBefore=12,
+        spaceAfter=6,
+    ))
+    styles.add(ParagraphStyle(
+        name="SmallBody",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=8.5,
+        leading=11,
+        textColor=colors.HexColor("#344054"),
+    ))
+    styles.add(ParagraphStyle(
+        name="SmallMuted",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.HexColor("#66757c"),
+    ))
+    styles.add(ParagraphStyle(
+        name="Disclaimer",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=8,
+        leading=11,
+        textColor=colors.HexColor("#6b5a20"),
+    ))
+
+    story = []
+    generated_at = timezone.localtime(timezone.now())
+
+    story.append(Paragraph(
+        "DIABETES PREDICTION SYSTEM",
+        ParagraphStyle(
+            "BrandLine", parent=styles["Normal"],
+            fontName="Helvetica-Bold", fontSize=9,
+            textColor=colors.HexColor("#1597bb"),
+            spaceAfter=5
+        )
+    ))
+
+    if selected_visit:
+        report_title = f"Individual Visit Report - Visit {selected_visit.visit_number}"
+    else:
+        report_title = "Complete Patient Screening Report"
+
+    story.append(Paragraph(report_title, styles["ReportTitle"]))
+    story.append(Paragraph(
+        f"Generated: {generated_at.strftime('%d %b %Y, %H:%M')}",
+        styles["SmallMuted"]
+    ))
+    story.append(Spacer(1, 8))
+
+    story.append(Paragraph("Patient Information", styles["SectionHeading"]))
+    gender_display = patient.get_gender_display() if patient.gender else "Not recorded"
+    patient_rows = [
+        ["Patient ID", patient.patient_id, "Patient name", patient.patient_name],
+        ["Gender", gender_display, "Registered", timezone.localtime(
+            patient.created_at
+        ).strftime("%d %b %Y")],
+    ]
+    patient_table = Table(
+        patient_rows,
+        colWidths=[25 * mm, 55 * mm, 25 * mm, 65 * mm]
+    )
+    patient_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f5fbfd")),
+        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#126e82")),
+        ("TEXTCOLOR", (2, 0), (2, -1), colors.HexColor("#126e82")),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("FONTNAME", (1, 0), (1, -1), "Helvetica"),
+        ("FONTNAME", (3, 0), (3, -1), "Helvetica"),
+        ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce8ec")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story.append(patient_table)
+
+    if selected_visit:
+        visits = [selected_visit]
+    else:
+        visits = list(
+            patient.visits.prefetch_related(
+                "symptom_assessments", "predictions"
+            ).order_by("visit_number")
+        )
+
+    if not selected_visit:
+        story.append(Paragraph(
+            "Individual Risk Progression",
+            styles["SectionHeading"]
+        ))
+        story.append(Paragraph(
+            "The graph plots the latest recorded positive-class probability "
+            "for each numbered visit. A visit without a prediction is left "
+            "as a gap; no values are estimated or invented.",
+            styles["SmallBody"]
+        ))
+        story.append(Spacer(1, 5))
+        story.append(_build_patient_risk_chart(visits))
+        story.append(Spacer(1, 5))
+
+    story.append(Paragraph(
+        "Visit and Screening History",
+        styles["SectionHeading"]
+    ))
+
+    symptom_labels = {
+        "frequent_urination": "Frequent urination",
+        "excessive_thirst": "Excessive thirst",
+        "increased_hunger": "Increased hunger",
+        "unexplained_weight_loss": "Unexplained weight loss",
+        "unusual_fatigue": "Unusual fatigue",
+        "blurred_vision": "Blurred vision",
+        "slow_healing_wounds": "Slow-healing wounds",
+        "frequent_infections": "Frequent infections",
+    }
+
+    if not visits:
+        story.append(Paragraph(
+            "No numbered patient visits have been recorded.",
+            styles["SmallBody"]
+        ))
+
+    for visit in visits:
+        visit_heading = Paragraph(
+            f"Visit {visit.visit_number} - "
+            f"{timezone.localtime(visit.created_at).strftime('%d %b %Y, %H:%M')}",
+            styles["Heading3"]
+        )
+        story.append(KeepTogether([visit_heading]))
+
+        assessments = list(
+            visit.symptom_assessments.all().order_by("created_at", "pk")
+        )
+        if assessments:
+            for assessment_number, assessment in enumerate(assessments, start=1):
+                story.append(Paragraph(
+                    f"Symptom assessment {assessment_number}: "
+                    f"{assessment.yes_count}/8 positive symptoms. "
+                    f"{'Further assessment recommended' if assessment.assessment_recommended else 'Further assessment not recommended'}.",
+                    styles["SmallBody"]
+                ))
+
+                symptom_rows = [["Symptom", "Response"]]
+                for field, label in symptom_labels.items():
+                    response = "Yes" if getattr(assessment, field) else "No"
+                    symptom_rows.append([label, response])
+
+                symptom_table = Table(
+                    symptom_rows,
+                    colWidths=[100 * mm, 35 * mm],
+                    repeatRows=1
+                )
+                symptom_table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f8ff")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#126e82")),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                    ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dce8ec")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ]))
+                story.append(symptom_table)
+                story.append(Spacer(1, 5))
+        else:
+            story.append(Paragraph(
+                "No symptom assessment linked to this visit.",
+                styles["SmallMuted"]
+            ))
+
+        predictions = list(
+            visit.predictions.all().order_by("created_at", "pk")
+        )
+        if predictions:
+            prediction_rows = [[
+                "Date", "Result", "Positive-class probability",
+                "Pregnancies", "Glucose", "BP", "BMI", "Age"
+            ]]
+            for prediction in predictions:
+                prediction_rows.append([
+                    timezone.localtime(prediction.created_at).strftime("%d %b %Y"),
+                    prediction.prediction_result,
+                    f"{prediction.probability:.2f}%",
+                    str(prediction.pregnancies),
+                    f"{prediction.glucose:g}",
+                    f"{prediction.blood_pressure:g}",
+                    f"{prediction.bmi:g}",
+                    str(prediction.age),
+                ])
+
+            prediction_table = Table(
+                prediction_rows,
+                colWidths=[23 * mm, 30 * mm, 31 * mm, 18 * mm,
+                           17 * mm, 15 * mm, 15 * mm, 12 * mm],
+                repeatRows=1
+            )
+            prediction_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f8ff")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#126e82")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 6.7),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dce8ec")),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            story.append(prediction_table)
+        else:
+            story.append(Paragraph(
+                "No ML prediction linked to this visit.",
+                styles["SmallMuted"]
+            ))
+
+        story.append(Spacer(1, 10))
+
+    # Include older records that predate numbered visit tracking in the
+    # complete report. A single-visit report intentionally excludes them.
+    if not selected_visit:
+        legacy_assessments = list(
+            patient.symptom_assessments.filter(
+                visit__isnull=True
+            ).order_by("created_at", "pk")
+        )
+        legacy_predictions = list(
+            patient.predictions.filter(
+                visit__isnull=True
+            ).order_by("created_at", "pk")
+        )
+
+        if legacy_assessments or legacy_predictions:
+            story.append(Paragraph(
+                "Earlier Historical Records (Not Assigned to a Visit)",
+                styles["SectionHeading"]
+            ))
+            for item in legacy_assessments:
+                recommendation = (
+                    "Further assessment recommended"
+                    if item.assessment_recommended
+                    else "Further assessment not recommended"
+                )
+                story.append(Paragraph(
+                    f"Symptom assessment - "
+                    f"{timezone.localtime(item.created_at).strftime('%d %b %Y, %H:%M')}: "
+                    f"{item.yes_count}/8 positive symptoms; {recommendation}.",
+                    styles["SmallBody"]
+                ))
+
+            if legacy_predictions:
+                legacy_rows = [[
+                    "Date", "Result", "Positive-class probability",
+                    "Pregnancies", "Glucose", "BP", "BMI", "Age"
+                ]]
+                for item in legacy_predictions:
+                    legacy_rows.append([
+                        timezone.localtime(item.created_at).strftime("%d %b %Y"),
+                        item.prediction_result,
+                        f"{item.probability:.2f}%",
+                        str(item.pregnancies),
+                        f"{item.glucose:g}",
+                        f"{item.blood_pressure:g}",
+                        f"{item.bmi:g}",
+                        str(item.age),
+                    ])
+                legacy_table = Table(
+                    legacy_rows,
+                    colWidths=[23 * mm, 30 * mm, 31 * mm, 18 * mm,
+                               17 * mm, 15 * mm, 15 * mm, 12 * mm],
+                    repeatRows=1
+                )
+                legacy_table.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f8ff")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#126e82")),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 6.7),
+                    ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dce8ec")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ]))
+                story.append(legacy_table)
+
+        appointments = list(
+            patient.appointments.all().order_by("-scheduled_at")
+        )
+        if appointments:
+            story.append(Paragraph(
+                "Appointment and Follow-up History",
+                styles["SectionHeading"]
+            ))
+            appointment_rows = [[
+                "Date and time", "Appointment type", "Status"
+            ]]
+            for appointment in appointments:
+                appointment_rows.append([
+                    timezone.localtime(appointment.scheduled_at).strftime("%d %b %Y, %H:%M"),
+                    appointment.get_appointment_type_display(),
+                    appointment.get_status_display(),
+                ])
+            appointment_table = Table(
+                appointment_rows,
+                colWidths=[48 * mm, 75 * mm, 40 * mm],
+                repeatRows=1
+            )
+            appointment_table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f8ff")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#126e82")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#dce8ec")),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            story.append(appointment_table)
+
+    story.append(Spacer(1, 12))
+    story.append(Paragraph(
+        "<b>Important medical disclaimer:</b> This document contains "
+        "screening information and machine-learning estimates. A prediction "
+        "is not a diagnosis and must not replace assessment, diagnostic "
+        "testing, or treatment by a qualified healthcare professional.",
+        styles["Disclaimer"]
+    ))
+    story.append(Spacer(1, 6))
+    story.append(Paragraph(
+        "CONFIDENTIAL - Handle this patient information securely and share "
+        "only with authorised recipients.",
+        styles["SmallMuted"]
+    ))
+
+    def add_page_footer(canvas, doc):
+        canvas.saveState()
+        canvas.setStrokeColor(colors.HexColor("#dce8ec"))
+        canvas.line(18 * mm, 14 * mm, A4[0] - 18 * mm, 14 * mm)
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#66757c"))
+        canvas.drawString(18 * mm, 9 * mm, "Diabetes Prediction System - Confidential")
+        canvas.drawRightString(
+            A4[0] - 18 * mm, 9 * mm, f"Page {doc.page}"
+        )
+        canvas.restoreState()
+
+    document.build(
+        story,
+        onFirstPage=add_page_footer,
+        onLaterPages=add_page_footer
+    )
+
+    buffer.seek(0)
+    return buffer
+
+
+@staff_member_required(login_url="admin_login")
+def download_patient_report(request, patient_pk):
+    """Download the complete patient history and risk progression PDF."""
+
+    patient = get_object_or_404(Patient, pk=patient_pk)
+    pdf_buffer = _generate_patient_pdf(patient)
+
+    safe_patient_id = re.sub(
+        r"[^A-Za-z0-9_-]", "_", patient.patient_id
+    )
+    response = HttpResponse(
+        pdf_buffer.getvalue(),
+        content_type="application/pdf"
+    )
+    response["Content-Disposition"] = (
+        f'attachment; filename="patient_report_{safe_patient_id}.pdf"'
+    )
+    return response
+
+
+@staff_member_required(login_url="admin_login")
+def download_visit_report(request, patient_pk, visit_pk):
+    """Download a PDF containing one patient's selected visit only."""
+
+    patient = get_object_or_404(Patient, pk=patient_pk)
+    visit = get_object_or_404(
+        PatientVisit,
+        pk=visit_pk,
+        patient=patient
+    )
+    pdf_buffer = _generate_patient_pdf(
+        patient,
+        selected_visit=visit
+    )
+
+    safe_patient_id = re.sub(
+        r"[^A-Za-z0-9_-]", "_", patient.patient_id
+    )
+    filename = (
+        f"patient_{safe_patient_id}_visit_{visit.visit_number}.pdf"
+    )
+    response = HttpResponse(
+        pdf_buffer.getvalue(),
+        content_type="application/pdf"
+    )
+    response["Content-Disposition"] = (
+        f'attachment; filename="{filename}"'
+    )
+    return response
+
 
 
 @staff_member_required(login_url="admin_login")

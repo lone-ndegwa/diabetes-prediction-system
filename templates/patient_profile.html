@@ -307,6 +307,10 @@
         <a class="button" href="{% url 'patient_management' %}">
             Back to Patients
         </a>
+
+        <a class="button" href="{% url 'download_patient_report' patient.pk %}">
+            Download Complete PDF Report
+        </a>
     </div>
 
     <!-- INDIVIDUAL RISK PROGRESSION GRAPH -->
@@ -344,6 +348,12 @@
     {% for visit in visits %}
         <section class="visit">
             <h2>Visit {{ visit.visit_number }}</h2>
+
+            <p style="margin: 8px 0 12px;">
+                <a class="button" href="{% url 'download_visit_report' patient.pk visit.pk %}">
+                    Download This Visit PDF
+                </a>
+            </p>
 
             <p class="muted">
                 {{ visit.created_at|date:"d M Y, H:i" }}
